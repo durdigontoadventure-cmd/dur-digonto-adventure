@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dur Digonto Adventure</string>
+    <string name="title_activity_main">Dur Digonto Adventure</string>
+    <string name="package_name">com.durdigonto.app</string>
+    <string name="custom_url_scheme">com.durdigonto.app</string>
+</resources>

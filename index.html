@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    
+    <!-- ✅ SPA রাউটিং এর জন্য Base Path (Netlify 404 ফিক্সে সাহায্য করে) -->
+    <base href="/" />
+
+    <!-- PWA & Mobile Settings -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#16a34a" />
+    <link rel="apple-touch-icon" href="/icons/pwa-192x192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    
+    <!-- ✅ PWA Manifest লিংক (আপনার dist ফোল্ডারে manifest.webmanifest ছিল) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    
+    <!-- SEO & Social Media Meta Tags -->
+    <meta name="description" content="Dur Digonto Adventure — Travel, Trekking & Adventure Social Platform of Bangladesh" />
+    <meta property="og:title" content="Dur Digonto Adventure" />
+    <meta property="og:description" content="Explore Beautiful Places in Bangladesh. Share your adventures, find travel guides, and connect with fellow travelers." />
+    <meta property="og:image" content="/icons/pwa-512x512.png" />
+    <meta property="og:type" content="website" />
+    
+    <!-- Page Title -->
+    <title>Dur Digonto Adventure</title>
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+    <!-- ✅ Leaflet Map CSS (ম্যাপের জন্য অত্যন্ত জরুরি) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
