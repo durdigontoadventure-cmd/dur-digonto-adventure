@@ -7,10 +7,28 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies
 node_modules
+
+# Production Build
 dist
 dist-ssr
+
+# Local env files (সব ধরনের .env ফাইল ব্লক করবে)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 *.local
+
+# 🔥 Firebase Secret Keys (এটি আপনার জন্য সবচেয়ে জরুরি)
+serviceAccount.json
+*firebase-adminsdk*.json
+dur-digonto-adventure-*.json
+
+# Vercel
+.vercel
 
 # Editor directories and files
 .vscode/*
@@ -22,13 +40,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# ✅ Environment Variables (এটি যোগ করা জরুরি)
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.production
-
-.vercel
