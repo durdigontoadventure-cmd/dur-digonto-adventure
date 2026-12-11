@@ -1,0 +1,11 @@
+{
+  "remoteName": "origin",
+  "projects": [
+    {
+      "id": "prj_ILSeXDFTd2dhI35ROnkAMkjiqBhX",
+      "name": "dur-digonto-traveler-app",
+      "directory": ".",
+      "orgId": "team_Xadj1HZBETy6H86ZOPEE1Zxy"
+    }
+  ]
+}
