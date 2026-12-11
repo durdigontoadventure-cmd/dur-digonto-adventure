@@ -3,6 +3,7 @@ import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { db, messaging } from '../firebase/config';
 import { getAuth } from 'firebase/auth';
 
+// ১. নোটিফিকেশন পারমিশন রিকোয়েস্ট এবং টোকেন সেভ করার ফাংশন
 export const requestNotificationPermission = async (userId) => {
   if (!messaging) {
     console.warn("⚠️ Messaging is not supported in this browser.");
@@ -10,50 +11,51 @@ export const requestNotificationPermission = async (userId) => {
   }
 
   try {
-    // ১. ব্রাউজার পারমিশন
+    // ব্রাউজার পারমিশন চেক
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') {
       console.warn("⚠️ Notification permission denied.");
       return null;
     }
 
-    // ২. ইউজার ও টোকেন চেক
+    // ইউজার লগইন আছে কিনা চেক
     const auth = getAuth();
     if (!auth.currentUser) {
       console.error("❌ No authenticated user for FCM.");
       return null;
     }
 
-    // ৩. টোকেন রিফ্রেশ (এখানেই মূল সমস্যা হয় যদি API Key রেস্ট্রিক্টেড থাকে)
+    // টোকেন রিফ্রেশ (API Key রেস্ট্রিকশন থাকলে এরর দেবে)
     try {
       await auth.currentUser.getIdToken(true);
     } catch (tokenError) {
-      console.error("❌ Token refresh failed. Check API Key restrictions in Google Cloud Console.", tokenError);
+      console.error("❌ Token refresh failed. Check API Key restrictions.", tokenError);
       return null;
     }
     
-    // ৪. সার্ভিস ওয়ার্কার রেজিস্ট্রেশন এবং অ্যাক্টিভ হওয়া পর্যন্ত অপেক্ষা
+    // সার্ভিস ওয়ার্কার রেজিস্ট্রেশন
     const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
       scope: '/'
     });
     
-    // ✅ সার্ভিস ওয়ার্কার অ্যাক্টিভ হওয়া পর্যন্ত অপেক্ষা করা (খুবই জরুরি)
+    // সার্ভিস ওয়ার্কার অ্যাক্টিভ হওয়া পর্যন্ত অপেক্ষা
     await navigator.serviceWorker.ready;
 
-    // ৫. VAPID Key চেক
+    // VAPID Key চেক
     const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
     if (!vapidKey) {
       console.error("❌ VAPID Key missing in .env file.");
       return null;
     }
 
-    // ৬. FCM টোকেন জেনারেট
+    // FCM টোকেন জেনারেট
     const token = await getToken(messaging, {
       vapidKey: vapidKey,
       serviceWorkerRegistration: registration,
     });
 
     if (token && userId) {
+      // Firestore-এ টোকেন সেভ
       await updateDoc(doc(db, 'users', userId), {
         fcmTokens: arrayUnion(token),
       });
@@ -62,15 +64,18 @@ export const requestNotificationPermission = async (userId) => {
     }
   } catch (error) {
     console.error("❌ Error getting FCM token:", error);
-    // UI-তে বারবার এরর পপআপ এড়াতে চাইলে এখানে toast.error কমেন্ট করে দিতে পারেন
-    // toast.error("নোটিফিকেশন চালু করা যায়নি।");
     return null;
   }
 };
 
+// ২. ফোরগ্রাউন্ড মেসেজ হ্যান্ডলার (এটি export করা জরুরি)
 export const onForegroundMessage = (callback) => {
-  if (!messaging) return;
-  onMessage(messaging, (payload) => {
+  if (!messaging) {
+    console.warn("⚠️ Messaging is not supported.");
+    return;
+  }
+  // onMessage রিটার্ন করে একটি unsubscribe ফাংশন
+  return onMessage(messaging, (payload) => {
     console.log("Foreground message received:", payload);
     callback(payload);
   });

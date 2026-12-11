@@ -7,13 +7,10 @@ import {
   Plus, CheckCircle2, Gift, Check, Flame, AlertTriangle, Plane, 
   MessageSquare, Bot, Send, Loader2
 } from 'lucide-react';
-// ✅ query এবং where ইমপোর্ট করা হলো
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
-
-// ম্যাপের জন্য
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 
@@ -67,10 +64,16 @@ export default function Home() {
     const today = new Date().toDateString();
     if (lastCheckIn === today) setHasCheckedIn(true);
 
-    // ✅ ১. শুধুমাত্র 'approved' ডেস্টিনেশন লোড হবে
-    const destQuery = query(collection(db, 'destinations'), where('status', '==', 'approved'));
+    // ✅ ১. শুধুমাত্র 'approved' ডেস্টিনেশন লোড হবে (এরর হ্যান্ডলিং সহ)
+    const destQuery = query(
+      collection(db, 'destinations'), 
+      where('status', '==', 'approved')
+    );
     const unsubDest = onSnapshot(destQuery, (snap) => {
       setDestinations(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => {
+      console.error("Error loading destinations:", error);
+      // এরর হলেও অ্যাপ ক্র্যাশ করবে না
     });
 
     const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
@@ -152,7 +155,6 @@ export default function Home() {
     setSearchQuery('');
   };
 
-  // ✅ ফিল্টার লজিক (district এবং shortDescription ব্যবহার করে)
   let filteredDestinations = destinations.filter(dest => {
     const matchSearch = (dest.name && dest.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
                         (dest.district && dest.district.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -192,7 +194,7 @@ export default function Home() {
         <button onClick={() => setShowChat(!showChat)} className="bg-white dark:bg-gray-900 text-brand-green p-3 rounded-full shadow-lg border border-gray-200 dark:border-gray-700 hover:scale-105 transition"><MessageSquare size={24} /></button>
       </div>
 
-      {/* ✅ হিরো সেকশন (কাস্টম ইমেজ সহ) */}
+      {/* ✅ হিরো সেকশন */}
       <header className="relative min-h-[490px] pt-7 pb-24 px-5 text-white flex flex-col justify-between overflow-hidden">
         <div 
           className="absolute inset-0 z-0" 
@@ -304,14 +306,14 @@ export default function Home() {
           </div>
         </section>
 
-        {/* ✅ ট্রেন্ডিং নাউ (ডাইনামিক) */}
+        {/* ✅ ট্রেন্ডিং নাউ */}
         {destinations.length > 0 && (
           <section className="mb-8">
             <div className="flex justify-between items-center mb-4"><h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2"><TrendingUp size={20} className="text-brand-orange" /> Trending Now</h2></div>
             <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
               {destinations.slice(0, 5).map((dest) => (
                 <div key={`trend-${dest.id}`} onClick={() => navigate(`/places/${dest.id}`)} className="relative min-w-[260px] h-[160px] rounded-2xl overflow-hidden cursor-pointer snap-start group shadow-sm">
-                  <img src={dest.coverPhoto || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800'} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" alt={dest.name} />
+                  <img src={dest.coverPhoto || dest.image || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800'} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" alt={dest.name} />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
                   <div className="absolute bottom-3 left-4 text-white z-10"><h3 className="font-bold text-lg leading-tight">{dest.name}</h3><p className="text-xs flex items-center gap-1 text-white/80"><MapPin size={10} /> {dest.district}</p></div>
                 </div>
@@ -329,7 +331,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* ✅ Popular Destinations (ডাইনামিক) */}
+        {/* ✅ Popular Destinations */}
         <section className="mb-8">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-2xl font-bold text-gray-800 dark:text-white">Popular Destinations</h2>
@@ -343,7 +345,7 @@ export default function Home() {
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {filteredDestinations.slice(0, 6).map((dest) => (
                 <article key={dest.id} onClick={() => navigate(`/places/${dest.id}`)} className="relative h-[230px] md:h-[300px] rounded-[22px] overflow-hidden group cursor-pointer shadow-md">
-                  <img src={dest.coverPhoto || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800'} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" alt={dest.name} />
+                  <img src={dest.coverPhoto || dest.image || 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800'} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" alt={dest.name} />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 to-transparent pointer-events-none"></div>
                   <div className="absolute top-3 left-3 right-3 flex justify-between items-start z-10">
                     <button onClick={(e) => { e.stopPropagation(); toggleFavorite(dest.name); }} className={`text-2xl text-white ${favorites.includes(dest.name) ? 'text-red-500' : ''}`}>{favorites.includes(dest.name) ? '♥' : '♡'}</button>
@@ -365,7 +367,7 @@ export default function Home() {
           <div className="relative z-10 max-w-sm"><h2 className="text-2xl md:text-3xl font-bold text-white mb-2">Plan Your Next Trip</h2><p className="text-white/90 mb-4 text-sm md:text-base">Find the best places, hotels<br />and travel guides.</p><button onClick={() => navigate('/places')} className="bg-white text-brand-green px-6 py-2.5 rounded-full font-bold hover:bg-gray-100 transition flex items-center gap-1">Explore Now <ChevronRight size={16} /></button></div>
         </div>
 
-        {/* ✅ Story of the Week (ডাইনামিক) */}
+        {/* ✅ Story of the Week */}
         {storyData && (
           <section className="mb-8">
             <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-4"><Sparkles size={20} className="text-pink-500" /> Story of the Week</h2>
@@ -377,7 +379,7 @@ export default function Home() {
           </section>
         )}
 
-        {/* ✅ Top Explorers (ডাইনামিক) */}
+        {/* ✅ Top Explorers */}
         {topExplorers.length > 0 && (
           <section className="mb-8">
             <div className="flex justify-between items-center mb-4"><h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2"><Trophy size={20} className="text-yellow-500" /> Top Explorers</h2><Link to="/leaderboard" className="text-brand-green font-bold text-sm hover:underline flex items-center gap-1">View All <ChevronRight size={16} /></Link></div>

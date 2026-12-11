@@ -18,12 +18,19 @@ html, body, #root {
   padding: 0;
 }
 
+/* ✅ মোডাল ওপেন হলে বডি স্ক্রল বন্ধ থাকবে, কিন্তু HTML স্ক্রল হবে */
 body {
   font-family: 'Hind Siliguri', 'Inter', system-ui, sans-serif;
   background: #F5F7FA; /* Cloud Gray */
   color: #1F2937;      /* Charcoal Black */
   -webkit-font-smoothing: antialiased;
   scroll-behavior: smooth;
+  overflow-x: hidden; /* ডান-বাম স্ক্রল বন্ধ */
+}
+
+/* ✅ মোডাল ওপেন হলে বডি স্ক্রল বন্ধ করার ক্লাস (আমরা React এ কন্ট্রোল করব) */
+body.modal-open {
+  overflow: hidden;
 }
 
 .dark body {
@@ -46,7 +53,7 @@ input:-webkit-autofill:active{
 .dark input:-webkit-autofill:hover, 
 .dark input:-webkit-autofill:focus, 
 .dark input:-webkit-autofill:active{
-    -webkit-box-shadow: 0 0 0 30px #111827 inset !important; /* gray-900 */
+    -webkit-box-shadow: 0 0 0 30px #111827 inset !important;
     box-shadow: 0 0 0 30px #111827 inset !important;
     -webkit-text-fill-color: #f8fafc !important;
 }
@@ -81,6 +88,21 @@ input:-webkit-autofill:active{
 .hide-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Custom Scrollbar for Modals */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #475569;
 }
 
 /* Utility Components */

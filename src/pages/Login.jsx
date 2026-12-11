@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { loginWithEmail, loginWithGoogle, resetPassword } from '../firebase/auth';
-import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore'; // ✅ query ও getDocs যোগ করা হলো
-import { db } from '../firebase/config';
 import { Mail, Lock, Eye, EyeOff, Loader2, ArrowRight, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -15,61 +13,17 @@ export default function Login() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
 
-  // ✅ লগইন সফল হলে ইউজারের রোল চেক করে রিডাইরেক্ট করার ফাংশন (নতুন শক্তিশালী লজিক)
-  const handleRedirectBasedOnRole = async (user) => {
-    try {
-      console.log("1. Auth UID:", user.uid);
-      console.log("2. Auth Email:", user.email);
-
-      // ১. প্রথমে UID দিয়ে ডকুমেন্ট খোঁজা
-      let userDoc = await getDoc(doc(db, 'users', user.uid));
-      
-      // ২. যদি UID দিয়ে না পাওয়া যায়, তবে ইমেইল দিয়ে খোঁজা (Fallback)
-      if (!userDoc.exists() && user.email) {
-        console.log("UID ডকুমেন্ট পাওয়া যায়নি, ইমেইল দিয়ে খোঁজা হচ্ছে...");
-        const q = query(collection(db, 'users'), where('email', '==', user.email));
-        const querySnapshot = await getDocs(q);
-        if (!querySnapshot.empty) {
-          userDoc = querySnapshot.docs[0];
-        }
-      }
-
-      // ৩. রোল চেক করা
-      if (userDoc.exists()) {
-        const userData = userDoc.data();
-        console.log("3. Doc Data from DB:", userData);
-        
-        const userRole = userData.role?.trim().toLowerCase();
-
-        if (userRole === 'admin') {
-          toast.success('অ্যাডমিন লগইন সফল! 🛡️');
-          navigate('/admin'); // অ্যাডমিন হলে ড্যাশবোর্ডে যাবে
-          return; // কাজ শেষ, ফাংশন থেকে বেরিয়ে যাবে
-        }
-      } else {
-        console.log("❌ Firestore-এ কোনো ডকুমেন্ট পাওয়া যায়নি!");
-      }
-
-      // যদি অ্যাডমিন না হয়
-      toast.success('লগইন সফল হয়েছে!');
-      navigate('/'); // সাধারণ ইউজার হলে হোমে যাবে
-      
-    } catch (error) {
-      console.error("Role check error:", error);
-      navigate('/'); // এরর হলে ডিফল্টভাবে হোমে পাঠাবে
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
     if (loading || googleLoading) return; 
     if (!email || !password) return toast.error('ইমেইল এবং পাসওয়ার্ড দিন');
     
     setLoading(true);
     try {
-      const res = await loginWithEmail(email, password);
-      await handleRedirectBasedOnRole(res.user);
+      await loginWithEmail(email, password);
+      toast.success('লগইন সফল হয়েছে! 🎉');
+      // ✅ AuthContext-এর profile লোড হওয়ার পর App.jsx রিডাইরেক্ট করবে
+      navigate('/');
     } catch (error) {
       console.error(error);
       switch (error.code) {
@@ -93,8 +47,9 @@ export default function Login() {
     if (loading || googleLoading) return; 
     setGoogleLoading(true);
     try {
-      const res = await loginWithGoogle();
-      await handleRedirectBasedOnRole(res.user);
+      await loginWithGoogle();
+      toast.success('গুগল লগইন সফল! 🎉');
+      navigate('/');
     } catch (error) {
       toast.error('গুগল লগইন বাতিল করা হয়েছে বা সমস্যা হয়েছে');
     } finally {
@@ -119,7 +74,7 @@ export default function Login() {
   return (
     <div className="min-h-screen flex bg-[#f7f8f7] dark:bg-brand-navy">
       
-      {/* ✅ Left Side - Image (Desktop Only) */}
+      {/* Left Side - Image (Desktop Only) */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-brand-green overflow-hidden">
         <img 
           src="https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80" 
@@ -152,7 +107,7 @@ export default function Login() {
         </div>
       </div>
 
-      {/* ✅ Right Side - Login Form */}
+      {/* Right Side - Login Form */}
       <div className="flex-1 flex flex-col justify-center items-center p-6 sm:p-12 relative">
         
         {/* Mobile Logo */}
@@ -264,7 +219,7 @@ export default function Login() {
             )}
           </button>
 
-          {/* ✅ Links (Register & Admin) */}
+          {/* Links */}
           <div className="mt-8 space-y-3 text-center">
             <p className="text-sm text-brand-stone">
               নতুন অ্যাকাউন্ট তৈরি করতে চান?{' '}
@@ -282,7 +237,6 @@ export default function Login() {
               </Link>
             </div>
           </div>
-
         </div>
       </div>
     </div>

@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { loginWithEmail, logout, resetPassword } from '../firebase/auth';
+// ✅ পাথ ঠিক করা হয়েছে: '../../' এর পরিবর্তে '../'
+import { loginWithEmail, logout, resetPassword } from '../firebase/auth'; 
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
+// ✅ পাথ ঠিক করা হয়েছে: '../../' এর পরিবর্তে '../'
+import { db } from '../firebase/config'; 
 import { ShieldCheck, Mail, Lock, Loader2, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -15,29 +17,28 @@ export default function AdminLogin() {
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
-    
-    // ✅ গার্ড: লোডিং চলাকালীন আর ক্লিক কাজ করবে না
     if (loading || resetLoading) return; 
     if (!email || !password) return toast.error('ইমেইল এবং পাসওয়ার্ড দিন');
     
     setLoading(true);
     try {
-      // ১. লগইন করা
       const res = await loginWithEmail(email, password);
+      const userDocRef = doc(db, 'users', res.user.uid);
+      const userDoc = await getDoc(userDocRef);
       
-      // ২. ইউজারের রোল চেক করা
-      const userDoc = await getDoc(doc(db, 'users', res.user.uid));
-      
-      // ✅ .trim().toLowerCase() ব্যবহার করা হলো
-      const userRole = userDoc.data()?.role?.trim().toLowerCase();
-
-      if (userDoc.exists() && userRole === 'admin') {
-        toast.success('অ্যাডমিন লগইন সফল! 🛡️');
-        navigate('/admin');
+      if (userDoc.exists()) {
+        const userRole = userDoc.data().role?.trim().toLowerCase();
+        
+        if (userRole === 'admin') {
+          toast.success('অ্যাডমিন লগইন সফল! 🛡️');
+          navigate('/admin');
+        } else {
+          await logout();
+          toast.error('দুঃখিত! আপনি অ্যাডমিন নন।');
+        }
       } else {
-        // যদি অ্যাডমিন না হয়, তবে তাকে লগআউট করে দেওয়া হবে
         await logout();
-        toast.error('দুঃখিত! আপনি অ্যাডমিন নন।');
+        toast.error('ইউজার ডকুমেন্ট পাওয়া যায়নি।');
       }
     } catch (error) {
       console.error(error);
@@ -68,7 +69,7 @@ export default function AdminLogin() {
       toast.success('পাসওয়ার্ড রিসেট লিংক আপনার ইমেইলে পাঠানো হয়েছে! 📧');
     } catch (error) {
       console.error(error);
-      toast.error('রিসেট লিংক পাঠাতে সমস্যা হয়েছে। ইমেইলটি সঠিক কিনা চেক করুন।');
+      toast.error('রিসেট লিংক পাঠাতে সমস্যা হয়েছে।');
     } finally {
       setResetLoading(false);
     }
@@ -76,7 +77,6 @@ export default function AdminLogin() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 p-4">
-      
       <div className="w-full max-w-md bg-white dark:bg-gray-900 rounded-3xl shadow-xl border border-gray-100 dark:border-gray-800 p-8">
         
         <Link to="/login" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-brand-green mb-6 transition">

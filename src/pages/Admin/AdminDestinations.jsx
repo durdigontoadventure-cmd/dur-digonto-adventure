@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Check, X, MapPin, Eye, 
-  Clock, User, Calendar, Search, Trash2, Star, ShieldCheck
+  Clock, User, Calendar, Search, Trash2, Star, ShieldCheck, Loader2
 } from 'lucide-react';
 import { 
   collection, query, where, onSnapshot, 
@@ -15,7 +15,7 @@ export default function AdminDestinations() {
   const [destinations, setDestinations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState('pending'); // 'pending' অথবা 'all'
+  const [activeTab, setActiveTab] = useState('pending'); // 'pending' অথবা 'approved'
 
   useEffect(() => {
     setLoading(true);
@@ -24,56 +24,84 @@ export default function AdminDestinations() {
     if (activeTab === 'pending') {
       q = query(
         collection(db, 'destinations'), 
-        where('status', '==', 'pending'),
-        orderBy('createdAt', 'desc')
+        where('status', '==', 'pending')
+        // orderBy('createdAt', 'desc') বাদ দেওয়া হলো যাতে ইনডেক্স এরর না আসে
       );
     } else {
       q = query(
         collection(db, 'destinations'), 
-        where('status', '==', 'approved'),
-        orderBy('createdAt', 'desc')
+        where('status', '==', 'approved')
       );
     }
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      // ক্লায়েন্ট সাইডে createdAt দিয়ে সর্ট করা হচ্ছে
+      data.sort((a, b) => {
+        const dateA = a.createdAt?.toMillis?.() || 0;
+        const dateB = b.createdAt?.toMillis?.() || 0;
+        return dateB - dateA;
+      });
       setDestinations(data);
       setLoading(false);
     }, (error) => {
       console.error("Error fetching items:", error);
-      toast.error("Failed to load. Check Firestore Index.");
+      toast.error("ডেটা লোড করতে সমস্যা হয়েছে। Firestore Rules চেক করুন।");
       setLoading(false);
     });
 
     return () => unsubscribe();
   }, [activeTab]);
 
+  // ✅ অ্যাপ্রুভ করার ফাংশন (status: 'approved' সেট করে)
   const handleApprove = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to approve "${name}"?`)) return;
+    if (!window.confirm(`আপনি কি "${name}" অ্যাপ্রুভ করতে চান?`)) return;
     try {
-      await updateDoc(doc(db, 'destinations', id), { status: 'approved' });
-      toast.success(`"${name}" Approved!`);
+      await updateDoc(doc(db, 'destinations', id), { 
+        status: 'approved',
+        approvedAt: new Date()
+      });
+      toast.success(`"${name}" অ্যাপ্রুভ করা হয়েছে!`);
     } catch (error) {
-      toast.error('Failed to approve.');
+      console.error(error);
+      toast.error('অ্যাপ্রুভ করতে সমস্যা হয়েছে।');
     }
   };
 
+  // ✅ পেন্ডিং এ ফেরত পাঠানোর ফাংশন (status: 'pending' সেট করে)
+  const handleReject = async (id, name) => {
+    if (!window.confirm(`আপনি কি "${name}" রিজেক্ট করতে চান?`)) return;
+    try {
+      await updateDoc(doc(db, 'destinations', id), { 
+        status: 'pending' 
+      });
+      toast.success(`"${name}" পেন্ডিং এ পাঠানো হয়েছে।`);
+    } catch (error) {
+      console.error(error);
+      toast.error('রিজেক্ট করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  // ✅ ডিলিট করার ফাংশন
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to DELETE "${name}" permanently?`)) return;
+    if (!window.confirm(`আপনি কি "${name}" স্থায়ীভাবে ডিলিট করতে চান?`)) return;
     try {
       await deleteDoc(doc(db, 'destinations', id));
-      toast.success(`"${name}" Deleted.`);
+      toast.success(`"${name}" ডিলিট করা হয়েছে।`);
     } catch (error) {
-      toast.error('Failed to delete.');
+      console.error(error);
+      toast.error('ডিলিট করতে সমস্যা হয়েছে।');
     }
   };
 
+  // ✅ ফিচারড টগল করার ফাংশন
   const handleFeature = async (id, currentStatus, name) => {
     try {
       await updateDoc(doc(db, 'destinations', id), { featured: !currentStatus });
-      toast.success(currentStatus ? `"${name}" removed from Featured.` : `"${name}" marked as Featured!`);
+      toast.success(currentStatus ? `"${name}" ফিচারড থেকে সরানো হয়েছে।` : `"${name}" ফিচারড করা হয়েছে!`);
     } catch (error) {
-      toast.error('Failed to update feature status.');
+      console.error(error);
+      toast.error('ফিচারড স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে।');
     }
   };
 
@@ -120,18 +148,18 @@ export default function AdminDestinations() {
           Pending Approvals
         </button>
         <button
-          onClick={() => setActiveTab('all')}
+          onClick={() => setActiveTab('approved')}
           className={`px-6 py-3 font-semibold text-sm transition-colors border-b-2 ${
-            activeTab === 'all' ? 'border-green-600 text-green-600' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+            activeTab === 'approved' ? 'border-green-600 text-green-600' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
           }`}
         >
-          All Approved Places
+          Approved Places
         </button>
       </div>
 
       {/* Content */}
       {loading ? (
-        <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-12 w-12 border-4 border-green-600 border-t-transparent"></div></div>
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-green-600" size={40} /></div>
       ) : filteredDests.length === 0 ? (
         <div className="text-center py-20 bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700">
           <ShieldCheck size={48} className="mx-auto text-gray-400 mb-4" />
@@ -146,7 +174,7 @@ export default function AdminDestinations() {
               {/* Image & Badges */}
               <div className="relative h-48 bg-gray-200 dark:bg-gray-700">
                 <img 
-                  src={dest.coverPhoto || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} 
+                  src={dest.coverPhoto || dest.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} 
                   alt={dest.name} 
                   className="w-full h-full object-cover"
                 />
@@ -173,7 +201,7 @@ export default function AdminDestinations() {
                 </p>
                 
                 <div className="flex items-center justify-between text-xs text-gray-500 border-t border-gray-100 dark:border-gray-700 pt-3 mb-4 mt-auto">
-                  <span className="flex items-center gap-1"><User size={14} /> {dest.authorName}</span>
+                  <span className="flex items-center gap-1"><User size={14} /> {dest.authorName || 'Unknown'}</span>
                   <span className="flex items-center gap-1"><Calendar size={14} /> {dest.visitDate || 'N/A'}</span>
                 </div>
 
@@ -199,6 +227,9 @@ export default function AdminDestinations() {
                     <>
                       <button onClick={() => handleFeature(dest.id, dest.featured, dest.name)} className={`px-3 flex items-center justify-center py-2 rounded-xl text-sm font-semibold transition ${dest.featured ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`} title="Toggle Featured">
                         <Star size={16} className={dest.featured ? 'fill-yellow-500' : ''} />
+                      </button>
+                      <button onClick={() => handleReject(dest.id, dest.name)} className="px-3 flex items-center justify-center bg-orange-100 text-orange-600 py-2 rounded-xl text-sm font-semibold hover:bg-orange-200 transition" title="Send back to pending">
+                        <Clock size={16} />
                       </button>
                       <button onClick={() => handleDelete(dest.id, dest.name)} className="flex-1 flex items-center justify-center gap-1 bg-red-500 text-white py-2 rounded-xl text-sm font-semibold hover:bg-red-600 transition shadow-sm">
                         <Trash2 size={16} /> Delete

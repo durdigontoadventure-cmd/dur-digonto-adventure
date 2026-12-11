@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
-// ✅ query এবং where ইমপোর্ট করা হলো
 import { collection, query, where, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
@@ -47,7 +46,7 @@ export default function Places() {
   const [nearbyMode, setNearbyMode] = useState(false);
   const [currentPos, setCurrentPos] = useState(null);
 
-  // ✅ ফায়ারবেস থেকে 'destinations' কালেকশনের 'approved' ডেটা লোড করা হচ্ছে
+  // ✅ শুধুমাত্র 'approved' ডেটা লোড করা হচ্ছে (এরর হ্যান্ডলিং সহ)
   useEffect(() => {
     try {
       const q = query(
@@ -129,8 +128,7 @@ export default function Places() {
           <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
             {trendingPlaces.map(spot => (
               <div key={spot.id} onClick={() => navigate(`/places/${spot.id}`)} className="min-w-[200px] h-[260px] rounded-2xl relative overflow-hidden cursor-pointer group shadow-md">
-                {/* ✅ coverPhoto ব্যবহার করা হলো */}
-                <img src={spot.coverPhoto || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} alt="" className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} alt="" className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
                 <div className="absolute bottom-4 left-4 right-4 text-white">
                   <h3 className="font-bold text-lg leading-tight">{spot.name}</h3>
@@ -178,7 +176,7 @@ export default function Places() {
                 <Marker key={spot.id} position={[spot.lat || 23.68, spot.lng || 90.35]}>
                   <Popup>
                     <div className="w-48">
-                      <img src={spot.coverPhoto || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-24 object-cover rounded-md mb-2" alt="" />
+                      <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-24 object-cover rounded-md mb-2" alt="" />
                       <h3 className="font-bold text-sm m-0">{spot.name}</h3>
                       <button onClick={() => navigate(`/places/${spot.id}`)} className="mt-2 w-full bg-brand-green text-white text-xs py-1.5 rounded-md font-bold">View Details</button>
                     </div>
@@ -195,7 +193,7 @@ export default function Places() {
               {filtered.map((spot) => (
                 <div key={spot.id} onClick={() => navigate(`/places/${spot.id}`)} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden group hover:shadow-md transition cursor-pointer">
                   <div className="aspect-video overflow-hidden relative">
-                    <img src={spot.coverPhoto || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" alt={spot.name} />
+                    <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" alt={spot.name} />
                     
                     <div className="absolute top-3 left-3 right-3 flex justify-between items-start z-10">
                       <div className="flex flex-col gap-1">

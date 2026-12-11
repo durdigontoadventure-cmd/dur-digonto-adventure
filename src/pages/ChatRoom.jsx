@@ -1,27 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
   collection, query, orderBy, onSnapshot, doc, getDoc, addDoc, 
-  serverTimestamp, updateDoc, arrayUnion, increment, setDoc 
+  serverTimestamp, updateDoc, increment, setDoc 
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Send, Image as ImageIcon, Smile, Mic, CheckCheck, Play, Pause, X } from 'lucide-react';
+import { ArrowLeft, Send, Image as ImageIcon, Smile, Mic, CheckCheck, X, Phone, Video } from 'lucide-react';
 import { uploadToCloudinary } from '../lib/cloudinary';
 import toast from 'react-hot-toast';
 
-// ডামি ইমোজি লিস্ট (আপনি চাইলে আরও বাড়াতে পারেন)
 const EMOJIS = ['😀', '😂', '❤️', '👍', '🔥', '😍', '😢', '🙏', '🎉', '😎'];
 
 export default function ChatRoom() {
-  const { id: otherUserId } = useParams();
+  const { id: conversationId } = useParams(); // ✅ Messages থেকে আসা conversationId
   const { user, profile } = useAuth();
   const navigate = useNavigate();
   
   const [messages, setMessages] = useState([]);
   const [otherUser, setOtherUser] = useState(null);
   const [text, setText] = useState('');
-  const [chatId, setChatId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   
@@ -38,48 +36,66 @@ export default function ChatRoom() {
   const audioChunksRef = useRef([]);
   const typingTimeoutRef = useRef(null);
 
-  // ✅ Other User ডাটা লোড এবং চ্যাট আইডি জেনারেট
+  // ✅ ১. conversationId থেকে otherUser বের করা এবং চ্যাট ডাটা লোড
   useEffect(() => {
-    if (!otherUserId || !user) return;
-    
-    const loadUser = async () => {
-      const snap = await getDoc(doc(db, 'users', otherUserId));
-      if (snap.exists()) setOtherUser(snap.data());
+    if (!conversationId || !user) return;
+
+    const loadConversation = async () => {
+      try {
+        const chatSnap = await getDoc(doc(db, 'conversations', conversationId));
+        if (chatSnap.exists()) {
+          const chatData = chatSnap.data();
+          const otherId = chatData.participants.find(id => id !== user.uid);
+          
+          if (otherId) {
+            const userSnap = await getDoc(doc(db, 'users', otherId));
+            if (userSnap.exists()) {
+              setOtherUser(userSnap.data());
+            }
+          }
+        }
+      } catch (error) {
+        console.error("Error loading conversation:", error);
+        toast.error('চ্যাট লোড করতে সমস্যা হয়েছে');
+      }
     };
-    loadUser();
-    
-    // চ্যাট আইডি তৈরি (দুই ইউজারের আইডি সাজিয়ে)
-    const cid = [user.uid, otherUserId].sort().join('_');
-    setChatId(cid);
-  }, [otherUserId, user]);
+    loadConversation();
+  }, [conversationId, user]);
 
-  // ✅ মেসেজ লোড
+  // ✅ ২. মেসেজ লোড এবং রিড রিসিপ্ট আপডেট
   useEffect(() => {
-    if (!chatId) return;
+    if (!conversationId) return;
 
-    const q = query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc'));
+    const q = query(
+      collection(db, 'conversations', conversationId, 'messages'), 
+      orderBy('createdAt', 'asc')
+    );
+
     const unsub = onSnapshot(q, (snap) => {
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setMessages(msgs);
       setLoading(false);
-      // রিড রিসিপ্ট আপডেট
+      
+      // ✅ রিড রিসিপ্ট আপডেট
       snap.docs.forEach(async (d) => {
         const msg = d.data();
-        if (msg.senderId !== user.uid && !msg.read) {
-          await updateDoc(doc(db, 'chats', chatId, 'messages', d.id), { read: true });
+        if (msg.senderId !== user.uid && !msg.seen) {
+          await updateDoc(doc(db, 'conversations', conversationId, 'messages', d.id), { seen: true });
         }
       });
     });
 
-    // টাইপিং ইন্ডিকেটর শোনা
-    const unsubTyping = onSnapshot(doc(db, 'chats', chatId), (snap) => {
+    // ✅ টাইপিং ইন্ডিকেটর শোনা
+    const unsubTyping = onSnapshot(doc(db, 'conversations', conversationId), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
-        setOtherUserTyping(data.typing?.[otherUserId] || false);
+        const otherId = data.participants?.find(id => id !== user.uid);
+        setOtherUserTyping(data.typing?.[otherId] || false);
       }
     });
 
     return () => { unsub(); unsubTyping(); };
-  }, [chatId, user.uid, otherUserId]);
+  }, [conversationId, user.uid]);
 
   // স্ক্রল নিচে রাখা
   useEffect(() => {
@@ -89,23 +105,18 @@ export default function ChatRoom() {
   // ✅ টাইপিং ইন্ডিকেটর আপডেট
   const handleTyping = (e) => {
     setText(e.target.value);
-    
-    if (!chatId) return;
+    if (!conversationId) return;
     
     if (!isTyping) {
       setIsTyping(true);
-      setDoc(doc(db, 'chats', chatId), {
-        typing: { [user.uid]: true }
-      }, { merge: true });
+      setDoc(doc(db, 'conversations', conversationId), { typing: { [user.uid]: true } }, { merge: true });
     }
 
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     
     typingTimeoutRef.current = setTimeout(() => {
       setIsTyping(false);
-      setDoc(doc(db, 'chats', chatId), {
-        typing: { [user.uid]: false }
-      }, { merge: true });
+      setDoc(doc(db, 'conversations', conversationId), { typing: { [user.uid]: false } }, { merge: true });
     }, 2000);
   };
 
@@ -118,26 +129,33 @@ export default function ChatRoom() {
     try {
       if (type === 'text') setText('');
       
-      await setDoc(doc(db, 'chats', chatId), {
-        participants: [user.uid, otherUserId],
+      // চ্যাট ডকুমেন্ট আপডেট
+      await updateDoc(doc(db, 'conversations', conversationId), {
         lastMessage: type === 'text' ? msgContent : `📎 ${type}`,
         lastMessageAt: serverTimestamp(),
         typing: { [user.uid]: false },
-      }, { merge: true });
+      });
 
-      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      // মেসেজ অ্যাড
+      await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
         senderId: user.uid,
         text: type === 'text' ? msgContent : '',
         type: type,
         mediaUrl: type !== 'text' ? msgContent : '',
-        read: false,
+        seen: false,
         createdAt: serverTimestamp(),
       });
       
-      // আনরিড কাউন্ট বাড়ানো
-      await updateDoc(doc(db, 'chats', chatId), {
-        [`unreadCount.${otherUserId}`]: increment(1)
-      });
+      // আনরিড কাউন্ট বাড়ানো (অন্য ইউজারের জন্য)
+      const chatSnap = await getDoc(doc(db, 'conversations', conversationId));
+      if (chatSnap.exists()) {
+        const otherId = chatSnap.data().participants.find(id => id !== user.uid);
+        if (otherId) {
+          await updateDoc(doc(db, 'conversations', conversationId), {
+            [`unreadCount.${otherId}`]: increment(1)
+          });
+        }
+      }
       
     } catch (error) {
       console.error(error);
@@ -151,7 +169,6 @@ export default function ChatRoom() {
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
     if (file.size > 10 * 1024 * 1024) return toast.error('ছবি ১০ MB এর কম হতে হবে');
     
     const toastId = toast.loading('ছবি আপলোড হচ্ছে...');
@@ -175,10 +192,9 @@ export default function ChatRoom() {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
-      mediaRecorderRef.current.onstop = async () => {
+      mediaRecorderRef.current.onstop = () => {
         const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         setAudioBlob(blob);
-        toast.success('রেকর্ডিং শেষ! পাঠাতে টিক চিহ্নে ক্লিক করুন');
         stream.getTracks().forEach(track => track.stop());
       };
 
@@ -211,7 +227,7 @@ export default function ChatRoom() {
   };
 
   if (loading) {
-    return <div className="h-[calc(100vh-4rem)] flex items-center justify-center">লোড হচ্ছে...</div>;
+    return <div className="h-[calc(100vh-4rem)] flex items-center justify-center dark:text-white">লোড হচ্ছে...</div>;
   }
 
   return (
@@ -219,10 +235,10 @@ export default function ChatRoom() {
       
       {/* Header */}
       <div className="flex items-center gap-3 p-3 bg-white dark:bg-gray-900 border-b dark:border-gray-800 z-20">
-        <button onClick={() => navigate('/messages')} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full">
+        <button onClick={() => navigate('/messages')} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full text-gray-700 dark:text-gray-300">
           <ArrowLeft size={20} />
         </button>
-        <Link to={`/profile/${otherUser?.username || otherUserId}`} className="flex items-center gap-3 flex-1">
+        <Link to={`/profile/${otherUser?.username || otherUser?.id}`} className="flex items-center gap-3 flex-1">
           <div className="relative">
             <img 
               src={otherUser?.avatar || `https://ui-avatars.com/api/?name=${otherUser?.name}`} 
@@ -242,6 +258,10 @@ export default function ChatRoom() {
             )}
           </div>
         </Link>
+        <div className="flex gap-1">
+          <button className="p-2 text-gray-500 hover:text-brand-green"><Phone size={18}/></button>
+          <button className="p-2 text-gray-500 hover:text-brand-green"><Video size={18}/></button>
+        </div>
       </div>
 
       {/* Messages */}
@@ -267,7 +287,7 @@ export default function ChatRoom() {
                     {msg.createdAt?.toDate ? msg.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '...'}
                   </span>
                   {isMe && (
-                    <CheckCheck size={12} className={msg.read ? 'text-blue-300' : ''} />
+                    <CheckCheck size={12} className={msg.seen ? 'text-blue-300' : ''} />
                   )}
                 </div>
               </div>
@@ -314,7 +334,7 @@ export default function ChatRoom() {
           value={text} 
           onChange={handleTyping}
           placeholder="মেসেজ লিখুন..." 
-          className="flex-1 bg-gray-100 dark:bg-gray-800 rounded-full px-4 py-2.5 text-sm outline-none" 
+          className="flex-1 bg-gray-100 dark:bg-gray-800 rounded-full px-4 py-2.5 text-sm outline-none dark:text-white" 
         />
         
         {text.trim() ? (

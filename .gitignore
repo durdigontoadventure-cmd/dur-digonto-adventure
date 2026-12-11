@@ -40,3 +40,4 @@ dur-digonto-adventure-*.json
 *.njsproj
 *.sln
 *.sw?
+.vercel

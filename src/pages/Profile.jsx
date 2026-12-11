@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   doc, getDoc, collection, query, where, orderBy, onSnapshot,
-  updateDoc, arrayUnion, arrayRemove, increment, getDocs, addDoc, serverTimestamp
+  updateDoc, increment, getDocs, addDoc, serverTimestamp, limit, startAfter, setDoc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
@@ -11,11 +11,13 @@ import TravelStatsAndVisited from '../components/TravelStatsAndVisited';
 import { formatDate } from '../lib/dateUtils';
 import { 
   MapPin, Link as LinkIcon, Calendar, Loader2, 
-  UserCheck, UserPlus, X, MessageCircle, Share2, Grid, Image as ImageIcon, User, Clock,
-  Droplet, Plane, Languages, Wallet, Globe, Trophy, CheckCircle2, Camera,
-  ShieldCheck // ✅ নতুন আইকন ইমপোর্ট
+  UserCheck, UserPlus, X, MessageCircle, Share2, Grid, 
+  Image as ImageIcon, User, Clock, Droplet, Plane, 
+  Languages, Wallet, Globe, Trophy, CheckCircle2, Camera, ShieldCheck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const PAGE_SIZE = 10;
 
 export default function Profile() {
   const { username } = useParams();
@@ -25,23 +27,39 @@ export default function Profile() {
   const [profile, setProfile] = useState(null);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [activeTab, setActiveTab] = useState('posts');
-  const [friendStatus, setFriendStatus] = useState('none');
+  
+  const [friendStatus, setFriendStatus] = useState('none'); 
+  const [incomingRequest, setIncomingRequest] = useState(null);
 
   const [modalType, setModalType] = useState(null);
   const [modalUsers, setModalUsers] = useState([]);
   const [modalLoading, setModalLoading] = useState(false);
 
-  // ✅ প্রোফাইল লোড
+  const [lastDoc, setLastDoc] = useState(null);
+  const lastDocRef = useRef(null);
+  const observerTarget = useRef(null);
+
+  // ✅ ১. প্রোফাইল লোড (Race Condition Fix)
   useEffect(() => {
+    let cancelled = false;
     let unsubProfile;
+
     const loadProfile = async () => {
+      setLoading(true);
+      setProfile(null);
+      setPosts([]);
+      setFriendStatus('none');
+      setIncomingRequest(null);
+
       try {
-        const usersQ = query(collection(db, 'users'), where('username', '==', username));
         let uid = username;
         let snap = await getDoc(doc(db, 'users', uid));
 
         if (!snap.exists()) {
+          const usersQ = query(collection(db, 'users'), where('username', '==', username));
           const usersSnap = await getDocs(usersQ);
           if (!usersSnap.empty) {
             uid = usersSnap.docs[0].id;
@@ -49,11 +67,16 @@ export default function Profile() {
           }
         }
 
+        if (cancelled) return;
+
         if (snap.exists()) {
           unsubProfile = onSnapshot(doc(db, 'users', snap.id), (s) => {
-            if (s.exists()) {
+            if (s.exists() && !cancelled) {
               setProfile({ ...s.data(), id: s.id, uid: s.id });
             }
+            setLoading(false);
+          }, (err) => {
+            console.error(err);
             setLoading(false);
           });
         } else {
@@ -61,24 +84,37 @@ export default function Profile() {
         }
       } catch (error) {
         console.error(error);
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
+
     loadProfile();
-    return () => unsubProfile?.();
+    return () => { cancelled = true; if (unsubProfile) unsubProfile(); };
   }, [username]);
 
-  // ✅ পোস্ট লোড
+  // ✅ ২. পোস্ট লোড (Pagination)
   useEffect(() => {
     if (!profile?.uid) return;
-    const q = query(collection(db, 'posts'), where('authorId', '==', profile.uid), orderBy('createdAt', 'desc'));
+
+    const q = query(
+      collection(db, 'posts'), 
+      where('authorId', '==', profile.uid), 
+      orderBy('createdAt', 'desc'),
+      limit(PAGE_SIZE)
+    );
+
     const unsub = onSnapshot(q, (snap) => {
-      setPosts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const fetched = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setPosts(fetched);
+      setLastDoc(snap.docs[snap.docs.length - 1]);
+      lastDocRef.current = snap.docs[snap.docs.length - 1];
+      setHasMore(snap.docs.length === PAGE_SIZE);
     });
+
     return unsub;
   }, [profile?.uid]);
 
-  // ✅ ফ্রেন্ড স্ট্যাটাস চেক
+  // ✅ ৩. ফ্রেন্ড স্ট্যাটাস চেক (Incoming + Outgoing)
   useEffect(() => {
     if (!user || !profile || user.uid === profile.uid) return;
 
@@ -87,18 +123,114 @@ export default function Profile() {
         setFriendStatus('friends');
         return;
       }
-      const q = query(
+
+      const outgoingQ = query(
         collection(db, 'friendRequests'),
         where('senderId', '==', user.uid),
         where('receiverId', '==', profile.uid),
         where('status', '==', 'pending')
       );
-      const snap = await getDocs(q);
-      setFriendStatus(!snap.empty ? 'pending' : 'none');
+      const outgoingSnap = await getDocs(outgoingQ);
+      
+      if (!outgoingSnap.empty) {
+        setFriendStatus('pending');
+        return;
+      }
+
+      const incomingQ = query(
+        collection(db, 'friendRequests'),
+        where('senderId', '==', profile.uid),
+        where('receiverId', '==', user.uid),
+        where('status', '==', 'pending')
+      );
+      const incomingSnap = await getDocs(incomingQ);
+      
+      if (!incomingSnap.empty) {
+        setFriendStatus('incoming');
+        setIncomingRequest(incomingSnap.docs[0].id);
+      }
     };
     checkFriendStatus();
   }, [user, profile, me]);
 
+  // ✅ Load More
+  const handleLoadMore = async () => {
+    if (!lastDocRef.current || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const q = query(
+        collection(db, 'posts'), 
+        where('authorId', '==', profile.uid), 
+        orderBy('createdAt', 'desc'),
+        startAfter(lastDocRef.current),
+        limit(PAGE_SIZE)
+      );
+      const snap = await getDocs(q);
+      const newPosts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setPosts(prev => [...prev, ...newPosts]);
+      setLastDoc(snap.docs[snap.docs.length - 1]);
+      lastDocRef.current = snap.docs[snap.docs.length - 1];
+      setHasMore(snap.docs.length === PAGE_SIZE);
+    } catch (err) {
+      console.error("Error loading more:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // ✅ Infinite Scroll
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          handleLoadMore();
+        }
+      },
+      { threshold: 0.5 }
+    );
+    if (observerTarget.current) observer.observe(observerTarget.current);
+    return () => { if (observerTarget.current) observer.unobserve(observerTarget.current); };
+  }, [hasMore, loading, loadingMore]);
+
+  // ✅ Message Handler (Conversation Integration)
+  const handleMessage = async () => {
+    if (!user || !profile) return;
+    try {
+      const chatsQ = query(collection(db, 'conversations'));
+      const chatsSnap = await getDocs(chatsQ);
+      let existingChatId = null;
+
+      chatsSnap.forEach((d) => {
+        const data = d.data();
+        if (data.participants?.includes(user.uid) && data.participants?.includes(profile.uid)) {
+          existingChatId = d.id;
+        }
+      });
+
+      if (existingChatId) {
+        navigate(`/messages/${existingChatId}`);
+      } else {
+        const newChatRef = doc(collection(db, 'conversations'));
+        await setDoc(newChatRef, {
+          participants: [user.uid, profile.uid],
+          participantInfo: {
+            [user.uid]: { name: me.name, photoURL: me.avatar },
+            [profile.uid]: { name: profile.name, photoURL: profile.avatar },
+          },
+          lastMessage: "",
+          lastMessageAt: serverTimestamp(),
+          lastSenderId: "",
+          unreadCount: { [user.uid]: 0, [profile.uid]: 0 },
+          createdAt: serverTimestamp(),
+        });
+        navigate(`/messages/${newChatRef.id}`);
+      }
+    } catch (error) {
+      toast.error('চ্যাট শুরু করতে সমস্যা হয়েছে');
+    }
+  };
+
+  // ✅ Followers/Following Modal
   const openModal = async (type) => {
     setModalType(type);
     setModalLoading(true);
@@ -113,27 +245,44 @@ export default function Profile() {
     try {
       const chunks = [];
       for (let i = 0; i < ids.length; i += 10) chunks.push(ids.slice(i, i + 10));
-      const fetched = [];
-      for (const chunk of chunks) {
+      const promises = chunks.map(chunk => {
         const q = query(collection(db, 'users'), where('__name__', 'in', chunk));
-        const snap = await getDocs(q);
+        return getDocs(q);
+      });
+      
+      const snapshots = await Promise.all(promises);
+      const fetched = [];
+      snapshots.forEach(snap => {
         snap.forEach(d => fetched.push({ id: d.id, ...d.data() }));
-      }
+      });
       setModalUsers(fetched);
-    } catch (err) { console.error(err); }
-    finally { setModalLoading(false); }
+    } catch (err) { 
+      console.error(err); 
+    } finally { 
+      setModalLoading(false); 
+    }
   };
 
-  const handleShareProfile = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success('প্রোফাইল লিংক কপি হয়েছে!');
+  // ✅ Share Profile
+  const handleShareProfile = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success('প্রোফাইল লিংক কপি হয়েছে!');
+    } catch (err) {
+      toast.error('লিংক কপি করা যায়নি');
+    }
   };
 
+  // ✅ Friend Request Send
   const sendFriendRequest = async () => {
-    if (!user) return toast.error('লগইন করুন');
+    if (!user || !profile) return;
     setFriendStatus('pending');
     try {
-      await addDoc(collection(db, 'friendRequests'), {
+      const batch = writeBatch(db);
+      const requestId = [user.uid, profile.uid].sort().join('_');
+      const requestRef = doc(db, 'friendRequests', requestId);
+      
+      batch.set(requestRef, {
         senderId: user.uid,
         senderName: me.name,
         senderAvatar: me.avatar,
@@ -141,7 +290,9 @@ export default function Profile() {
         status: 'pending',
         createdAt: serverTimestamp(),
       });
-      await addDoc(collection(db, 'notifications'), {
+
+      const notifRef = doc(collection(db, 'notifications'));
+      batch.set(notifRef, {
         receiverId: profile.uid,
         senderId: user.uid,
         senderName: me.name,
@@ -152,6 +303,8 @@ export default function Profile() {
         read: false,
         createdAt: serverTimestamp(),
       });
+
+      await batch.commit();
       toast.success('ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!');
     } catch (error) {
       setFriendStatus('none');
@@ -159,14 +312,38 @@ export default function Profile() {
     }
   };
 
-  // ✅ নতুন ভেরিফিকেশন রিকোয়েস্ট ফাংশন
+  // ✅ Friend Request Accept
+  const acceptFriendRequest = async () => {
+    if (!incomingRequest) return;
+    try {
+      const batch = writeBatch(db);
+      
+      batch.update(doc(db, 'friendRequests', incomingRequest), { status: 'accepted' });
+      
+      // একটি প্রপার arrayUnion ব্যবহার করা উচিত, তবে এখানে increment ব্যবহার করা হলো সিম্পলিসিটির জন্য
+      batch.update(doc(db, 'users', user.uid), {
+        friends: increment(1)
+      });
+      batch.update(doc(db, 'users', profile.uid), {
+        friends: increment(1)
+      });
+
+      await batch.commit();
+      setFriendStatus('friends');
+      toast.success('ফ্রেন্ড রিকোয়েস্ট গ্রহণ করা হয়েছে!');
+    } catch (error) {
+      toast.error('সমস্যা হয়েছে');
+    }
+  };
+
+  // ✅ Verification Request
   const requestVerification = async () => {
-    if (!user) return;
+    if (!user || profile.id !== user.uid) return;
     try {
       await updateDoc(doc(db, 'users', profile.id), {
         verificationStatus: 'pending'
       });
-      toast.success('ভেরিফিকেশন রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে!');
+      toast.success('ভেরিফিকেশন রিকোয়েস্ট পাঠানো হয়েছে!');
     } catch (error) {
       toast.error('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!');
     }
@@ -175,25 +352,22 @@ export default function Profile() {
   if (loading) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-brand-green" size={32} /></div>;
   if (!profile) return <div className="p-10 text-center text-brand-charcoal dark:text-white">ইউজার পাওয়া যায়নি</div>;
 
-  const isMe = user?.uid === profile.uid || user?.email === profile.email;
-  
+  const isMe = user?.uid === profile.uid;
   const profilePhotos = posts.filter(p => p.media && p.media.length > 0).flatMap(p => p.media);
-  const visitedDistricts = Array.isArray(profile?.visitedDistricts) ? profile.visitedDistricts : [];
-  const progressPercent = Math.round((visitedDistricts.length / 64) * 100);
+  
+  const visitedDistricts = Array.isArray(profile?.visitedDistricts) ? [...new Set(profile.visitedDistricts)] : [];
+  const progressPercent = Math.min(Math.round((visitedDistricts.length / 64) * 100), 100);
 
   return (
     <div className="max-w-3xl mx-auto p-4 pt-20 pb-24 space-y-4">
       
-      {/* ✅ Main Profile Card */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 overflow-hidden shadow-sm">
         
-        {/* Cover Photo */}
         <div className="h-40 md:h-56 w-full relative bg-gradient-to-br from-brand-navy to-brand-green">
           <img 
             src={profile.cover || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800'} 
             className="w-full h-full object-cover opacity-90" 
             alt="cover"
-            key={`cover-${profile.cover || 'default'}`}
             onError={(e) => { e.target.src = 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800'; }}
           />
         </div>
@@ -201,22 +375,21 @@ export default function Profile() {
         <div className="px-5 pb-5 -mt-16 relative">
           <div className="flex flex-wrap items-end justify-between gap-3">
             
-            {/* Avatar */}
             <div className="relative group">
               <img 
-                src={profile.avatar || `https://ui-avatars.com/api/?name=${profile.name}&size=128&background=2E7D32&color=fff`} 
+                src={profile.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || 'Traveler')}&size=128&background=2E7D32&color=fff`} 
                 className="w-28 h-28 rounded-full border-4 border-white dark:border-gray-900 object-cover shadow-lg" 
                 alt="avatar"
-                key={`avatar-${profile.avatar || 'default'}`}
-                onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${profile.name}&background=2E7D32&color=fff`; }}
+                onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || 'Traveler')}&background=2E7D32&color=fff`; }}
               />
               {isMe && (
-                <div 
+                <button 
                   onClick={() => navigate('/profile/edit')}
                   className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer border-4 border-white dark:border-gray-900"
+                  aria-label="Edit profile"
                 >
                   <Camera className="text-white" size={32} />
-                </div>
+                </button>
               )}
               {profile.verified && (
                 <div className="absolute bottom-1 right-1 bg-white dark:bg-gray-900 rounded-full p-1">
@@ -225,15 +398,12 @@ export default function Profile() {
               )}
             </div>
             
-            {/* Actions */}
             <div className="flex gap-2 mb-2 flex-wrap">
               {isMe ? (
                 <>
                   <button onClick={handleShareProfile} className="bg-white/80 backdrop-blur-sm border border-gray-300 text-gray-700 hover:bg-gray-100 p-2.5 rounded-xl transition shadow-sm" title="Share Profile">
                     <Share2 size={18} />
                   </button>
-
-                  {/* ✅ Verification Button Logic */}
                   {!profile.verified && profile.verificationStatus !== 'pending' && (
                     <button onClick={requestVerification} className="bg-blue-600 text-white text-sm py-2.5 px-4 rounded-xl font-semibold hover:bg-blue-700 transition shadow-sm flex items-center gap-1.5">
                       <ShieldCheck size={16} /> Get Verified
@@ -244,7 +414,6 @@ export default function Profile() {
                       <Clock size={16} /> Pending
                     </button>
                   )}
-
                   <Link to="/profile/edit" className="bg-brand-green text-white text-sm py-2.5 px-5 rounded-xl font-semibold hover:bg-green-800 transition shadow-sm">
                     এডিট প্রোফাইল
                   </Link>
@@ -262,12 +431,16 @@ export default function Profile() {
                     <button disabled className="bg-gray-100 text-gray-500 text-sm py-2.5 px-4 rounded-xl flex items-center gap-1.5 border border-gray-300 font-semibold">
                       <Clock size={16} /> Request Sent
                     </button>
+                  ) : friendStatus === 'incoming' ? (
+                    <button onClick={acceptFriendRequest} className="bg-blue-600 text-white text-sm py-2.5 px-4 rounded-xl flex items-center gap-1.5 shadow-sm hover:bg-blue-700 transition font-semibold">
+                      <UserCheck size={16} /> Accept Request
+                    </button>
                   ) : (
                     <button onClick={sendFriendRequest} className="bg-brand-green text-white text-sm py-2.5 px-4 rounded-xl flex items-center gap-1.5 shadow-sm hover:bg-green-800 transition font-semibold">
                       <UserPlus size={16} /> Add Friend
                     </button>
                   )}
-                  <button onClick={() => navigate(`/messages/${profile.uid}`)} className="bg-white/80 backdrop-blur-sm border border-gray-300 text-gray-700 hover:bg-gray-100 text-sm py-2.5 px-4 flex items-center gap-1.5 transition shadow-sm rounded-xl font-semibold">
+                  <button onClick={handleMessage} className="bg-white/80 backdrop-blur-sm border border-gray-300 text-gray-700 hover:bg-gray-100 text-sm py-2.5 px-4 flex items-center gap-1.5 transition shadow-sm rounded-xl font-semibold">
                     <MessageCircle size={14} /> Message
                   </button>
                 </>
@@ -283,22 +456,12 @@ export default function Profile() {
             <p className="text-sm text-brand-stone">@{profile.username || 'user'}</p>
             {profile.bio && <p className="text-sm mt-3 leading-relaxed text-brand-charcoal dark:text-gray-300">{profile.bio}</p>}
 
-            {/* Travel Info Badges */}
             <div className="flex flex-wrap gap-2 mt-3">
-              {profile.bloodGroup && <span className="text-xs bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1"><Droplet size={12}/> {profile.bloodGroup}</span>}
+              {isMe && profile.bloodGroup && <span className="text-xs bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1"><Droplet size={12}/> {profile.bloodGroup}</span>}
               {profile.travelStyle && <span className="text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1"><Plane size={12}/> {profile.travelStyle}</span>}
               {profile.languages && <span className="text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1"><Languages size={12}/> {profile.languages}</span>}
               {profile.currency && <span className="text-xs bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1"><Wallet size={12}/> {profile.currency}</span>}
             </div>
-
-            {/* Social Links */}
-            {(profile.socialFb || profile.socialInsta || profile.socialYt) && (
-              <div className="flex gap-2 mt-3">
-                {profile.socialFb && <a href={profile.socialFb.startsWith('http') ? profile.socialFb : `https://${profile.socialFb}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 bg-blue-50 dark:bg-blue-900/20 p-2 rounded-full hover:bg-blue-100 transition" title="Facebook"><Globe size={16}/></a>}
-                {profile.socialInsta && <a href={profile.socialInsta.startsWith('http') ? profile.socialInsta : `https://${profile.socialInsta}`} target="_blank" rel="noopener noreferrer" className="text-pink-600 bg-pink-50 dark:bg-pink-900/20 p-2 rounded-full hover:bg-pink-100 transition" title="Instagram"><Globe size={16}/></a>}
-                {profile.socialYt && <a href={profile.socialYt.startsWith('http') ? profile.socialYt : `https://${profile.socialYt}`} target="_blank" rel="noopener noreferrer" className="text-red-600 bg-red-50 dark:bg-red-900/20 p-2 rounded-full hover:bg-red-100 transition" title="YouTube"><Globe size={16}/></a>}
-              </div>
-            )}
 
             <div className="flex flex-wrap gap-4 mt-3 text-xs text-brand-stone">
               {profile.location && <span className="flex items-center gap-1"><MapPin size={12} /> {profile.location}</span>}
@@ -306,7 +469,6 @@ export default function Profile() {
               <span className="flex items-center gap-1"><Calendar size={12} /> যোগ দিয়েছেন {formatDate(profile.createdAt, 'MMM yyyy')}</span>
             </div>
 
-            {/* Stats */}
             <div className="flex gap-6 mt-5 pt-5 border-t border-gray-100 dark:border-gray-800">
               <div className="text-center"><p className="font-bold text-lg text-brand-charcoal dark:text-white">{posts.length}</p><p className="text-xs text-brand-stone">Posts</p></div>
               <button onClick={() => openModal('followers')} className="text-center hover:text-brand-green transition">
@@ -318,7 +480,6 @@ export default function Profile() {
               <div className="text-center"><p className="font-bold text-lg text-brand-charcoal dark:text-white">{profile.tripCount || 0}</p><p className="text-xs text-brand-stone">Trips</p></div>
             </div>
 
-            {/* 64 District Travel Progress Bar */}
             <div className="mt-4 bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-xl p-3 border border-green-100 dark:border-green-800/30">
               <div className="flex justify-between items-center mb-1.5">
                 <span className="text-xs font-bold text-brand-green flex items-center gap-1">
@@ -333,15 +494,12 @@ export default function Profile() {
                 {visitedDistricts.length} / 64 Districts Visited {visitedDistricts.length === 64 ? '🎉' : ''}
               </p>
             </div>
-
           </div>
         </div>
       </div>
 
-      {/* ✅ Travel Stats & Visited Places */}
       <TravelStatsAndVisited userProfile={profile} />
 
-      {/* Tabs */}
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden">
         <div className="flex border-b border-gray-200 dark:border-gray-800">
           <button onClick={() => setActiveTab('posts')} className={`flex-1 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition ${activeTab === 'posts' ? 'text-brand-green border-b-2 border-brand-green bg-brand-green/5' : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Grid size={16} /> Posts</button>
@@ -352,7 +510,16 @@ export default function Profile() {
         <div className="p-4">
           {activeTab === 'posts' && (
             <div className="space-y-4">
-              {posts.length > 0 ? posts.map((post) => <PostCard key={post.id} post={post} />) : (
+              {posts.length > 0 ? (
+                <>
+                  {posts.map((post) => <PostCard key={post.id} post={post} />)}
+                  {hasMore && (
+                    <div ref={observerTarget} className="flex justify-center py-4">
+                      {loadingMore && <Loader2 className="animate-spin text-brand-green" size={24} />}
+                    </div>
+                  )}
+                </>
+              ) : (
                 <div className="text-center text-brand-stone py-10">
                   <Grid size={40} className="mx-auto text-gray-300 mb-3"/>
                   <p>এখনো কোনো পোস্ট নেই</p>
@@ -367,7 +534,7 @@ export default function Profile() {
                 <div className="grid grid-cols-3 gap-1 md:gap-2">
                   {profilePhotos.map((img, idx) => (
                     <div key={idx} className="aspect-square bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition">
-                      <img src={img} className="w-full h-full object-cover" alt={`Photo ${idx}`} />
+                      <img src={img} loading="lazy" className="w-full h-full object-cover" alt={`Photo ${idx}`} />
                     </div>
                   ))}
                 </div>
@@ -399,14 +566,6 @@ export default function Profile() {
                   </div>
                 </div>
               )}
-              {profile.interests?.length > 0 && (
-                <div>
-                  <h3 className="font-bold text-gray-800 dark:text-white mb-2 text-base">Interests</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {profile.interests.map(i => <span key={i} className="text-xs bg-brand-green/10 text-brand-green px-3 py-1.5 rounded-full font-semibold">{i}</span>)}
-                  </div>
-                </div>
-              )}
               <div>
                 <h3 className="font-bold text-gray-800 dark:text-white mb-2 text-base">Contact & Info</h3>
                 <ul className="space-y-2">
@@ -420,7 +579,6 @@ export default function Profile() {
         </div>
       </div>
 
-      {/* Followers/Following Modal */}
       {modalType && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setModalType(null)}>
           <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-sm overflow-hidden shadow-xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>

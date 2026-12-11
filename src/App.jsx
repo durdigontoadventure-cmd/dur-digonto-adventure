@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -67,7 +68,7 @@ import SpecialHub from './pages/SpecialHub';
 import AdminDashboard from './pages/Admin/Dashboard';
 import AdminUsers from './pages/Admin/Users';
 import AdminHotels from './pages/Admin/Hotels';
-import AdminEvents from './pages/Admin/AdminEvents'; // ✅ নতুন AdminEvents ইমপোর্ট করা হলো
+import AdminEvents from './pages/Admin/AdminEvents';
 import AdminReports from './pages/Admin/Reports';
 import VerifyUsers from './pages/VerifyUsers';
 import AdminBlogs from './pages/Admin/Blogs';
@@ -108,7 +109,20 @@ function AdminRoute({ children }) {
 }
 
 function AppRoutes() {
-  const { user } = useAuth();
+  const { user, profile, loading } = useAuth();
+  const navigate = useNavigate();
+
+  // ✅ অ্যাডমিন লগইন করলে সরাসরি /admin-এ রিডাইরেক্ট (শুধুমাত্র লগইন/রেজিস্টার পেজ থেকে)
+  useEffect(() => {
+    if (user && profile?.role === 'admin' && !loading) {
+      const path = window.location.pathname;
+      // ✅ শুধুমাত্র login বা register পেজে থাকলে অ্যাডমিন প্যানেলে পাঠাবে
+      // '/' (হোম) শর্তটি সরিয়ে দেওয়া হয়েছে, যাতে "Switch to User View" কাজ করে
+      if (path === '/login' || path === '/register') {
+        navigate('/admin', { replace: true });
+      }
+    }
+  }, [user, profile, loading, navigate]);
 
   return (
     <Routes>
@@ -174,7 +188,7 @@ function AppRoutes() {
         <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
         <Route path="/admin/users" element={<AdminRoute><AdminUsers /></AdminRoute>} />
         <Route path="/admin/hotels" element={<AdminRoute><AdminHotels /></AdminRoute>} />
-        <Route path="/admin/events" element={<AdminRoute><AdminEvents /></AdminRoute>} /> {/* ✅ নতুন রাউট */}
+        <Route path="/admin/events" element={<AdminRoute><AdminEvents /></AdminRoute>} />
         <Route path="/admin/reports" element={<AdminRoute><AdminReports /></AdminRoute>} />
         <Route path="/admin/verify" element={<AdminRoute><VerifyUsers /></AdminRoute>} />
         <Route path="/admin/blogs" element={<AdminRoute><AdminBlogs /></AdminRoute>} />
