@@ -25,7 +25,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-// ✅ 'spots' এর জায়গায় 'destinations' করা হলো
 const TABS = [
   { id: 'checklist', label: 'Visited 64', icon: CheckCircle2 },
   { id: 'places', label: 'Places', icon: MapPin, field: 'savedSpots', coll: 'destinations' },
@@ -49,9 +48,12 @@ export default function Saved() {
     places: [], hotels: [], posts: [], blogs: [], events: []
   });
 
-  // ✅ পোস্টার স্টেট
   const posterRef = useRef(null);
   const [showPosterModal, setShowPosterModal] = useState(false);
+
+  // ✅ নতুন: পোস্টারের ব্যাকগ্রাউন্ড স্টেট
+  const [posterBg, setPosterBg] = useState('#f7f3e8');
+  const [customBgImage, setCustomBgImage] = useState('');
 
   const visitedDistricts = Array.isArray(profile?.visitedDistricts) ? profile.visitedDistricts : [];
 
@@ -80,7 +82,6 @@ export default function Saved() {
           return allData;
         };
 
-        // ✅ 'spots' এর জায়গায় 'destinations' ব্যবহার করা হলো
         const [places, hotels, posts, blogs, events] = await Promise.all([
           fetchCollectionData(profile?.savedSpots, 'destinations'),
           fetchCollectionData(profile?.savedHotels, 'hotels'),
@@ -106,10 +107,14 @@ export default function Saved() {
     
     toast.loading('পোস্টার তৈরি হচ্ছে...', { id: 'poster' });
     try {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
       const dataUrl = await toPng(posterRef.current, { 
         cacheBust: true, 
         quality: 1,
-        pixelRatio: 2 
+        pixelRatio: 2,
+        skipFonts: true,
+        fontEmbedCSS: '',
       });
       
       const link = document.createElement('a');
@@ -390,7 +395,6 @@ export default function Saved() {
                     </Link>
                   ) : (
                     <Link to={`/places/${item.id}`} className="block">
-                      {/* ✅ coverPhoto ব্যবহার করা হলো */}
                       <img src={item.coverPhoto || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-48 object-cover" alt="" />
                       <div className="p-4">
                         <h3 className="font-bold text-lg text-brand-charcoal dark:text-white truncate">{item.name}</h3>
@@ -410,7 +414,7 @@ export default function Saved() {
 
       </div>
 
-      {/* ✅ Poster Preview Modal */}
+      {/* ✅ Poster Preview Modal with Background Selector */}
       {showPosterModal && (
         <div className="fixed inset-0 bg-black/80 z-[100] flex flex-col items-center justify-center p-4 overflow-y-auto">
           
@@ -421,9 +425,42 @@ export default function Saved() {
             </button>
           </div>
 
-          <div className="overflow-auto max-h-[65vh] w-full flex justify-center bg-gray-100 p-4 rounded-xl shadow-2xl">
+          {/* ✅ Background Selector */}
+          <div className="w-full max-w-4xl bg-gray-800 rounded-xl p-4 mb-4">
+            <p className="text-white font-semibold text-sm mb-3">পোস্টারের ব্যাকগ্রাউন্ড সিলেক্ট করুন:</p>
+            
+            <div className="flex flex-wrap gap-3 mb-3">
+              {['#f7f3e8', '#ffffff', '#e8f5e9', '#fff3e0', '#fce4ec', '#e3f2fd', '#f3e5f5'].map((color) => (
+                <button
+                  key={color}
+                  onClick={() => setPosterBg(color)}
+                  className={`w-10 h-10 rounded-full border-2 transition ${posterBg === color ? 'border-brand-green ring-2 ring-brand-green' : 'border-gray-600'}`}
+                  style={{ backgroundColor: color }}
+                  title={color}
+                />
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="কাস্টম ব্যাকগ্রাউন্ড ইমেজ URL (ঐচ্ছিক)"
+                value={customBgImage}
+                onChange={(e) => setCustomBgImage(e.target.value)}
+                className="flex-1 bg-gray-700 text-white px-4 py-2 rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-auto max-h-[55vh] w-full flex justify-center bg-gray-100 p-4 rounded-xl shadow-2xl">
             <div className="scale-[0.4] sm:scale-[0.5] md:scale-[0.6] origin-top">
-              <TravelMapPoster ref={posterRef} profile={profile} visitedDistricts={visitedDistricts} />
+              <TravelMapPoster 
+                ref={posterRef} 
+                profile={profile} 
+                visitedDistricts={visitedDistricts}
+                bgColor={posterBg}
+                bgImage={customBgImage}
+              />
             </div>
           </div>
 

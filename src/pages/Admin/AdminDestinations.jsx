@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Check, X, MapPin, Eye, 
-  Clock, User, Calendar, Search, Trash2, Star, ShieldCheck, Loader2
+  Clock, User, Calendar, Search, Trash2, Star, ShieldCheck, Loader2,
+  Image as ImageIcon, Video, DollarSign, Sparkles, TrendingUp, Activity
 } from 'lucide-react';
 import { 
   collection, query, where, onSnapshot, 
-  doc, updateDoc, deleteDoc, orderBy 
+  doc, updateDoc, deleteDoc 
 } from 'firebase/firestore';
 import { db } from '../../firebase/config';
 import toast from 'react-hot-toast';
@@ -25,7 +26,6 @@ export default function AdminDestinations() {
       q = query(
         collection(db, 'destinations'), 
         where('status', '==', 'pending')
-        // orderBy('createdAt', 'desc') বাদ দেওয়া হলো যাতে ইনডেক্স এরর না আসে
       );
     } else {
       q = query(
@@ -36,7 +36,6 @@ export default function AdminDestinations() {
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      // ক্লায়েন্ট সাইডে createdAt দিয়ে সর্ট করা হচ্ছে
       data.sort((a, b) => {
         const dateA = a.createdAt?.toMillis?.() || 0;
         const dateB = b.createdAt?.toMillis?.() || 0;
@@ -53,7 +52,6 @@ export default function AdminDestinations() {
     return () => unsubscribe();
   }, [activeTab]);
 
-  // ✅ অ্যাপ্রুভ করার ফাংশন (status: 'approved' সেট করে)
   const handleApprove = async (id, name) => {
     if (!window.confirm(`আপনি কি "${name}" অ্যাপ্রুভ করতে চান?`)) return;
     try {
@@ -68,7 +66,6 @@ export default function AdminDestinations() {
     }
   };
 
-  // ✅ পেন্ডিং এ ফেরত পাঠানোর ফাংশন (status: 'pending' সেট করে)
   const handleReject = async (id, name) => {
     if (!window.confirm(`আপনি কি "${name}" রিজেক্ট করতে চান?`)) return;
     try {
@@ -82,7 +79,6 @@ export default function AdminDestinations() {
     }
   };
 
-  // ✅ ডিলিট করার ফাংশন
   const handleDelete = async (id, name) => {
     if (!window.confirm(`আপনি কি "${name}" স্থায়ীভাবে ডিলিট করতে চান?`)) return;
     try {
@@ -94,7 +90,6 @@ export default function AdminDestinations() {
     }
   };
 
-  // ✅ ফিচারড টগল করার ফাংশন
   const handleFeature = async (id, currentStatus, name) => {
     try {
       await updateDoc(doc(db, 'destinations', id), { featured: !currentStatus });
@@ -102,6 +97,17 @@ export default function AdminDestinations() {
     } catch (error) {
       console.error(error);
       toast.error('ফিচারড স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  // ✅ Trending টগল
+  const handleTrending = async (id, currentStatus, name) => {
+    try {
+      await updateDoc(doc(db, 'destinations', id), { trending: !currentStatus });
+      toast.success(currentStatus ? `"${name}" ট্রেন্ডিং থেকে সরানো হয়েছে।` : `"${name}" ট্রেন্ডিং করা হয়েছে!`);
+    } catch (error) {
+      console.error(error);
+      toast.error('ট্রেন্ডিং স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে।');
     }
   };
 
@@ -185,6 +191,11 @@ export default function AdminDestinations() {
                       <Star size={12} className="fill-white" /> Featured
                     </span>
                   )}
+                  {dest.trending && (
+                    <span className="bg-orange-500 text-white text-[11px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
+                      <TrendingUp size={12} /> Trending
+                    </span>
+                  )}
                   {activeTab === 'pending' && (
                     <span className="bg-yellow-100 text-yellow-700 text-[11px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
                       <Clock size={12} /> Pending
@@ -199,6 +210,48 @@ export default function AdminDestinations() {
                 <p className="text-sm text-gray-500 flex items-center gap-1 mt-1 mb-3">
                   <MapPin size={14} /> {dest.district}, {dest.division}
                 </p>
+                
+                {/* ✅ নতুন: গ্যালারি ও ভিডিও কাউন্ট */}
+                <div className="flex flex-wrap gap-3 text-xs text-gray-500 mb-2">
+                  {dest.gallery?.length > 0 && (
+                    <span className="flex items-center gap-1"><ImageIcon size={12} /> {dest.gallery.length} ছবি</span>
+                  )}
+                  {dest.videos?.length > 0 && (
+                    <span className="flex items-center gap-1"><Video size={12} /> {dest.videos.length} ভিডিও</span>
+                  )}
+                  {dest.entryFee > 0 && (
+                    <span className="flex items-center gap-1"><DollarSign size={12} /> ৳{dest.entryFee}</span>
+                  )}
+                  {dest.rating && (
+                    <span className="flex items-center gap-1"><Star size={12} className="fill-yellow-400 text-yellow-400" /> {dest.rating}</span>
+                  )}
+                </div>
+                
+                {/* ✅ নতুন: সুবিধা */}
+                {dest.facilities?.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {dest.facilities.slice(0, 3).map((f, i) => (
+                      <span key={i} className="text-[10px] bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-2 py-0.5 rounded-full">{f}</span>
+                    ))}
+                    {dest.facilities.length > 3 && (
+                      <span className="text-[10px] text-gray-500">+{dest.facilities.length - 3}</span>
+                    )}
+                  </div>
+                )}
+
+                {/* ✅ নতুন: অ্যাক্টিভিটি */}
+                {dest.activities?.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {dest.activities.slice(0, 2).map((a, i) => (
+                      <span key={i} className="text-[10px] bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <Activity size={10} /> {a}
+                      </span>
+                    ))}
+                    {dest.activities.length > 2 && (
+                      <span className="text-[10px] text-gray-500">+{dest.activities.length - 2}</span>
+                    )}
+                  </div>
+                )}
                 
                 <div className="flex items-center justify-between text-xs text-gray-500 border-t border-gray-100 dark:border-gray-700 pt-3 mb-4 mt-auto">
                   <span className="flex items-center gap-1"><User size={14} /> {dest.authorName || 'Unknown'}</span>
@@ -227,6 +280,9 @@ export default function AdminDestinations() {
                     <>
                       <button onClick={() => handleFeature(dest.id, dest.featured, dest.name)} className={`px-3 flex items-center justify-center py-2 rounded-xl text-sm font-semibold transition ${dest.featured ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`} title="Toggle Featured">
                         <Star size={16} className={dest.featured ? 'fill-yellow-500' : ''} />
+                      </button>
+                      <button onClick={() => handleTrending(dest.id, dest.trending, dest.name)} className={`px-3 flex items-center justify-center py-2 rounded-xl text-sm font-semibold transition ${dest.trending ? 'bg-orange-100 text-orange-700 hover:bg-orange-200' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`} title="Toggle Trending">
+                        <TrendingUp size={16} className={dest.trending ? 'fill-orange-500' : ''} />
                       </button>
                       <button onClick={() => handleReject(dest.id, dest.name)} className="px-3 flex items-center justify-center bg-orange-100 text-orange-600 py-2 rounded-xl text-sm font-semibold hover:bg-orange-200 transition" title="Send back to pending">
                         <Clock size={16} />

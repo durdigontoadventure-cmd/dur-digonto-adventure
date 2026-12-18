@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, Loader2, Image as ImageIcon } from 'lucide-react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import { uploadToCloudinary } from '../lib/cloudinary';
@@ -27,25 +27,27 @@ export default function CreateStoryModal({ onClose }) {
     try {
       const uploadRes = await uploadToCloudinary(file);
       
-      // ২৪ ঘণ্টা পরে স্টোরি অটোমেটিক ডিলিট হওয়ার জন্য expiresAt সেট করা হলো
-      const expiresAt = new Date();
-      expiresAt.setHours(expiresAt.getHours() + 24);
+      // ✅ ২৪ ঘণ্টা পরের সময় Timestamp হিসেবে সেট করা হলো
+      const expiresAt = Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
       await addDoc(collection(db, 'stories'), {
         authorId: user.uid,
-        authorName: profile?.name || '',
+        authorName: profile?.name || 'User',
         authorAvatar: profile?.avatar || '',
-        media: uploadRes.url,
-        type: uploadRes.type === 'video' ? 'video' : 'image',
+        // ✅ Explore.jsx এর সাথে মিল রাখার জন্য mediaUrl এবং thumbnailUrl ব্যবহার করা হলো
+        mediaUrl: uploadRes.url,
+        thumbnailUrl: uploadRes.type === 'video' ? uploadRes.thumbnail || uploadRes.url : uploadRes.url,
+        mediaType: uploadRes.type === 'video' ? 'video' : 'image',
         createdAt: serverTimestamp(),
-        expiresAt: expiresAt, // Timestamp
-        viewers: [], // কারা দেখেছে
+        expiresAt: expiresAt,
+        viewers: [],
       });
 
       toast.success('স্টোরি যোগ হয়েছে!');
       onClose();
     } catch (error) {
-      toast.error(error.message);
+      console.error(error);
+      toast.error('স্টোরি আপলোড করতে সমস্যা হয়েছে');
     } finally {
       setLoading(false);
     }
@@ -55,13 +57,13 @@ export default function CreateStoryModal({ onClose }) {
     <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
       <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-sm p-5 space-y-4">
         <div className="flex justify-between items-center">
-          <h2 className="font-bold text-lg">নতুন স্টোরি</h2>
-          <button onClick={onClose} disabled={loading} className="p-1 rounded-full hover:bg-gray-100">
+          <h2 className="font-bold text-lg dark:text-white">নতুন স্টোরি</h2>
+          <button onClick={onClose} disabled={loading} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300">
             <X size={20} />
           </button>
         </div>
 
-        <div className="relative h-64 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border-2 border-dashed border-gray-300 flex items-center justify-center">
+        <div className="relative h-64 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center">
           {preview ? (
             file?.type.startsWith('video') ? (
               <video src={preview} className="w-full h-full object-cover" autoPlay loop muted />
@@ -86,7 +88,7 @@ export default function CreateStoryModal({ onClose }) {
         <button
           onClick={handleUpload}
           disabled={loading || !file}
-          className="btn-primary w-full flex items-center justify-center gap-2"
+          className="w-full bg-brand-green hover:bg-green-700 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 transition"
         >
           {loading && <Loader2 className="animate-spin" size={16} />}
           {loading ? 'আপলোড হচ্ছে...' : 'শেয়ার করুন'}

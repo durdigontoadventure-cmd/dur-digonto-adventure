@@ -2,13 +2,15 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Search, MapPin, Star, Heart, Navigation, Loader2, 
-  Map as MapIcon, List, CheckCircle2, Filter, Flame, User
+  Map as MapIcon, List, CheckCircle2, Filter, Flame, User,
+  Sparkles, Clock, TrendingUp, Compass, Award, ChevronRight
 } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { collection, query, where, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
+import { bangladeshData } from '../data/bangladeshData';
 import toast from 'react-hot-toast';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -19,11 +21,18 @@ L.Icon.Default.mergeOptions({
 });
 
 const CATEGORIES = [
-  { id: 'all', label: 'All Places' }, { id: 'Hill', label: 'Hill & Mountains' },
-  { id: 'Beach', label: 'Sea & Beach' }, { id: 'Waterfall', label: 'Waterfalls' },
-  { id: 'Forest', label: 'Forest' }, { id: 'Historical', label: 'Historical' },
-  { id: 'Haor', label: 'Haor & River' },
+  { id: 'all', label: 'All Places', icon: '🌍' },
+  { id: 'Hill', label: 'Hill & Mountains', icon: '⛰️' },
+  { id: 'Beach', label: 'Sea & Beach', icon: '🏖️' },
+  { id: 'Waterfall', label: 'Waterfalls', icon: '💧' },
+  { id: 'Forest', label: 'Forest & Nature', icon: '🌲' },
+  { id: 'Historical', label: 'Historical', icon: '🏛️' },
+  { id: 'Haor', label: 'Haor & River', icon: '🚣' },
+  { id: 'Resort', label: 'Resort & Hotel', icon: '🏨' },
+  { id: 'Other', label: 'Other Places', icon: '📌' },
 ];
+
+const DIVISIONS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Khulna', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh'];
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   if (!lat1 || !lon1 || !lat2 || !lon2) return null;
@@ -45,8 +54,9 @@ export default function Places() {
   const [viewMode, setViewMode] = useState('grid');
   const [nearbyMode, setNearbyMode] = useState(false);
   const [currentPos, setCurrentPos] = useState(null);
+  const [selectedDivision, setSelectedDivision] = useState('all');
+  const [activeSection, setActiveSection] = useState('all'); // 'all', 'hidden-gems', 'recent', 'top-rated'
 
-  // ✅ শুধুমাত্র 'approved' ডেটা লোড করা হচ্ছে (এরর হ্যান্ডলিং সহ)
   useEffect(() => {
     try {
       const q = query(
@@ -102,8 +112,10 @@ export default function Places() {
   let filtered = placesData.filter((s) => {
     const matchCat = activeCategory === 'all' || s.category?.toLowerCase().includes(activeCategory.toLowerCase());
     const matchSearch = (s.name?.toLowerCase().includes(search.toLowerCase())) || 
-                        (s.district?.toLowerCase().includes(search.toLowerCase()));
-    return matchCat && matchSearch;
+                        (s.district?.toLowerCase().includes(search.toLowerCase())) ||
+                        (s.division?.toLowerCase().includes(search.toLowerCase()));
+    const matchDivision = selectedDivision === 'all' || s.division?.toLowerCase() === selectedDivision.toLowerCase();
+    return matchCat && matchSearch && matchDivision;
   });
 
   if (nearbyMode && currentPos) {
@@ -113,13 +125,43 @@ export default function Places() {
     })).sort((a, b) => (a.distance || 9999) - (b.distance || 9999));
   }
 
-  const trendingPlaces = placesData.filter(p => (p.rating || 0) >= 4.5).slice(0, 5);
+  // ✅ সেকশন ভিত্তিক ফিল্টার
+  const getSectionPlaces = () => {
+    if (activeSection === 'hidden-gems') {
+      return [...filtered].sort((a, b) => (a.rating || 0) - (b.rating || 0)).slice(0, 6);
+    }
+    if (activeSection === 'recent') {
+      return [...filtered].sort((a, b) => {
+        const dateA = a.createdAt?.toMillis?.() || 0;
+        const dateB = b.createdAt?.toMillis?.() || 0;
+        return dateB - dateA;
+      }).slice(0, 6);
+    }
+    if (activeSection === 'top-rated') {
+      return [...filtered].sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 6);
+    }
+    return filtered;
+  };
 
-  if (loading) return <div className="flex justify-center items-center min-h-screen bg-[#f7f8f7] dark:bg-brand-navy"><Loader2 className="animate-spin text-brand-green" size={40} /></div>;
+  const trendingPlaces = placesData.filter(p => (p.rating || 0) >= 4.5).slice(0, 5);
+  const hiddenGems = [...placesData].sort((a, b) => (a.rating || 0) - (b.rating || 0)).slice(0, 6);
+  const recentlyAdded = [...placesData].sort((a, b) => {
+    const dateA = a.createdAt?.toMillis?.() || 0;
+    const dateB = b.createdAt?.toMillis?.() || 0;
+    return dateB - dateA;
+  }).slice(0, 6);
+  const topRated = [...placesData].sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 6);
+
+  if (loading) return (
+    <div className="flex justify-center items-center min-h-screen bg-[#f7f8f7] dark:bg-brand-navy">
+      <Loader2 className="animate-spin text-brand-green" size={40} />
+    </div>
+  );
 
   return (
     <div className="bg-[#f7f8f7] dark:bg-brand-navy min-h-screen pb-24 font-sans">
       
+      {/* ✅ Trending Destinations */}
       {!search && activeCategory === 'all' && !nearbyMode && trendingPlaces.length > 0 && (
         <div className="max-w-6xl mx-auto px-4 pt-6">
           <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-3">
@@ -140,13 +182,106 @@ export default function Places() {
         </div>
       )}
 
+      {/* ✅ Hidden Gems */}
+      {!search && activeCategory === 'all' && !nearbyMode && hiddenGems.length > 0 && (
+        <div className="max-w-6xl mx-auto px-4">
+          <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-3">
+            <Sparkles className="text-purple-500" /> Hidden Gems (কম পরিচিত সুন্দর জায়গা)
+          </h2>
+          <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
+            {hiddenGems.map(spot => (
+              <div key={spot.id} onClick={() => navigate(`/places/${spot.id}`)} className="min-w-[180px] h-[220px] rounded-2xl relative overflow-hidden cursor-pointer group shadow-md">
+                <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} alt="" className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
+                <div className="absolute bottom-3 left-3 right-3 text-white">
+                  <h3 className="font-bold text-sm leading-tight truncate">{spot.name}</h3>
+                  <p className="text-[10px] flex items-center gap-1 mt-1"><MapPin size={10} /> {spot.district}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Recently Added */}
+      {!search && activeCategory === 'all' && !nearbyMode && recentlyAdded.length > 0 && (
+        <div className="max-w-6xl mx-auto px-4">
+          <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-3">
+            <Clock className="text-blue-500" /> Recently Added Places
+          </h2>
+          <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
+            {recentlyAdded.map(spot => (
+              <div key={spot.id} onClick={() => navigate(`/places/${spot.id}`)} className="min-w-[180px] h-[220px] rounded-2xl relative overflow-hidden cursor-pointer group shadow-md">
+                <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} alt="" className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
+                <div className="absolute bottom-3 left-3 right-3 text-white">
+                  <h3 className="font-bold text-sm leading-tight truncate">{spot.name}</h3>
+                  <p className="text-[10px] flex items-center gap-1 mt-1"><MapPin size={10} /> {spot.district}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Top Rated */}
+      {!search && activeCategory === 'all' && !nearbyMode && topRated.length > 0 && (
+        <div className="max-w-6xl mx-auto px-4">
+          <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-3">
+            <Award className="text-yellow-500" /> Top Rated Places
+          </h2>
+          <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
+            {topRated.map(spot => (
+              <div key={spot.id} onClick={() => navigate(`/places/${spot.id}`)} className="min-w-[180px] h-[220px] rounded-2xl relative overflow-hidden cursor-pointer group shadow-md">
+                <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} alt="" className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
+                <div className="absolute top-2 right-2 bg-black/60 text-white text-xs px-2 py-1 rounded-full flex items-center gap-1">
+                  <Star size={10} className="fill-yellow-400 text-yellow-400" /> {spot.rating || '4.5'}
+                </div>
+                <div className="absolute bottom-3 left-3 right-3 text-white">
+                  <h3 className="font-bold text-sm leading-tight truncate">{spot.name}</h3>
+                  <p className="text-[10px] flex items-center gap-1 mt-1"><MapPin size={10} /> {spot.district}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Explore by Division */}
+      {!search && activeCategory === 'all' && !nearbyMode && (
+        <div className="max-w-6xl mx-auto px-4">
+          <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-3">
+            <Compass className="text-brand-green" /> Explore by Division
+          </h2>
+          <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-hide">
+            <button 
+              onClick={() => setSelectedDivision('all')} 
+              className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition ${selectedDivision === 'all' ? 'bg-brand-green text-white shadow-md' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              সব বিভাগ
+            </button>
+            {DIVISIONS.map(div => (
+              <button 
+                key={div}
+                onClick={() => setSelectedDivision(div)} 
+                className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition ${selectedDivision === div ? 'bg-brand-green text-white shadow-md' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+              >
+                {div}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ✅ Sticky Search & Filter Bar */}
       <div className="sticky top-16 z-30 bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 px-4 py-3 mt-4">
         <div className="max-w-6xl mx-auto flex flex-col gap-3">
           <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
             <div className="flex items-center gap-2 w-full md:w-auto flex-1">
               <div className="relative flex-1 md:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-stone" size={18} />
-                <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="স্পট বা জেলা খুঁজুন..." className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green" />
+                <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="স্পট, জেলা বা বিভাগ খুঁজুন..." className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green" />
               </div>
               <button onClick={() => setNearbyMode(!nearbyMode)} className={`p-2.5 rounded-xl border flex items-center gap-2 transition font-semibold text-sm ${nearbyMode ? 'bg-brand-green text-white border-brand-green' : 'bg-gray-100 dark:bg-gray-800 text-brand-charcoal dark:text-white border-transparent'}`}>
                 <Navigation size={18} /> <span className="hidden sm:inline">Nearby</span>
@@ -161,7 +296,9 @@ export default function Places() {
           <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
             <Filter size={16} className="text-gray-400 min-w-max" />
             {CATEGORIES.map(cat => (
-              <button key={cat.id} onClick={() => setActiveCategory(cat.id)} className={`whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${activeCategory === cat.id ? 'bg-brand-green text-white shadow-md' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>{cat.label}</button>
+              <button key={cat.id} onClick={() => setActiveCategory(cat.id)} className={`whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${activeCategory === cat.id ? 'bg-brand-green text-white shadow-md' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+                {cat.icon} {cat.label}
+              </button>
             ))}
           </div>
         </div>
@@ -178,6 +315,7 @@ export default function Places() {
                     <div className="w-48">
                       <img src={spot.coverPhoto || spot.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b'} className="w-full h-24 object-cover rounded-md mb-2" alt="" />
                       <h3 className="font-bold text-sm m-0">{spot.name}</h3>
+                      <p className="text-xs text-gray-500 m-0">{spot.district}</p>
                       <button onClick={() => navigate(`/places/${spot.id}`)} className="mt-2 w-full bg-brand-green text-white text-xs py-1.5 rounded-md font-bold">View Details</button>
                     </div>
                   </Popup>
@@ -197,6 +335,7 @@ export default function Places() {
                     
                     <div className="absolute top-3 left-3 right-3 flex justify-between items-start z-10">
                       <div className="flex flex-col gap-1">
+                        {spot.featured && <span className="bg-yellow-500 text-white text-[10px] font-bold px-2 py-1 rounded-full">⭐ Featured</span>}
                         {visitedSpots.includes(spot.id) && <span className="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full flex items-center gap-1"><CheckCircle2 size={10} /> Visited</span>}
                         {spot.distance && nearbyMode && <span className="bg-black/60 text-white text-[10px] font-bold px-2 py-1 rounded-full">{spot.distance} KM</span>}
                       </div>
@@ -206,7 +345,7 @@ export default function Places() {
 
                   <div className="p-4">
                     <h3 className="font-bold text-lg text-brand-charcoal dark:text-white truncate">{spot.name}</h3>
-                    <p className="text-xs text-brand-stone flex items-center gap-1 mt-1"><MapPin size={12} /> {spot.district}</p>
+                    <p className="text-xs text-brand-stone flex items-center gap-1 mt-1"><MapPin size={12} /> {spot.district} {spot.division && `, ${spot.division}`}</p>
                     <p className="text-sm text-brand-stone mt-2 line-clamp-2">{spot.shortDescription || 'বিস্তারিত দেখতে ক্লিক করুন'}</p>
                     
                     <div className="mt-4 pt-3 border-t border-brand-cloud dark:border-gray-800 flex justify-between items-center">

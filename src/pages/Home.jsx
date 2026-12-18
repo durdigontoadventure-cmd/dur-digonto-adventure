@@ -7,7 +7,7 @@ import {
   Plus, CheckCircle2, Gift, Check, Flame, AlertTriangle, Plane, 
   MessageSquare, Bot, Send, Loader2
 } from 'lucide-react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, updateDoc, increment, arrayUnion } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -64,7 +64,6 @@ export default function Home() {
     const today = new Date().toDateString();
     if (lastCheckIn === today) setHasCheckedIn(true);
 
-    // ✅ ১. শুধুমাত্র 'approved' ডেস্টিনেশন লোড হবে (এরর হ্যান্ডলিং সহ)
     const destQuery = query(
       collection(db, 'destinations'), 
       where('status', '==', 'approved')
@@ -73,7 +72,6 @@ export default function Home() {
       setDestinations(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (error) => {
       console.error("Error loading destinations:", error);
-      // এরর হলেও অ্যাপ ক্র্যাশ করবে না
     });
 
     const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
@@ -92,12 +90,25 @@ export default function Home() {
 
   const toggleSidebar = () => window.dispatchEvent(new CustomEvent('toggle-sidebar'));
 
-  const handleDailyCheckIn = () => {
+  // ✅ চেক-ইন পয়েন্ট Firestore-এ সেভ
+  const handleDailyCheckIn = async () => {
     if (!user) return toast.error('লগইন করুন');
     if (hasCheckedIn) return toast.error('আপনি আজ ইতিমধ্যে চেক-ইন করেছেন!');
-    localStorage.setItem('dda_last_checkin', new Date().toDateString());
-    setHasCheckedIn(true);
-    toast.success('চেক-ইন সফল! আপনি ১০ পয়েন্ট পেয়েছেন 🎉', { icon: '🔥' });
+    
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        checkInPoints: increment(10),
+        checkInHistory: arrayUnion(new Date().toDateString()),
+        lastCheckIn: new Date().toDateString(),
+      });
+      
+      localStorage.setItem('dda_last_checkin', new Date().toDateString());
+      setHasCheckedIn(true);
+      toast.success('চেক-ইন সফল! আপনি ১০ পয়েন্ট পেয়েছেন 🎉', { icon: '🔥' });
+    } catch (error) {
+      console.error(error);
+      toast.error('চেক-ইন করতে সমস্যা হয়েছে');
+    }
   };
 
   const toggleChecklist = (item) => {

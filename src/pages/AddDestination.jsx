@@ -1,378 +1,431 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  ArrowLeft, ArrowRight, CheckCircle2, MapPin, 
-  Image as ImageIcon, AlignLeft, Wallet, Star, 
-  Map, Calendar, Users, Navigation, UploadCloud, X, Loader2
+  MapPin, Upload, X, Plus, Loader2, Image as ImageIcon, 
+  Video, Trash2, CheckCircle2, ArrowLeft
 } from 'lucide-react';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase/config'; 
+import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
+import { uploadToCloudinary } from '../lib/cloudinary';
+import { BLOG_CATEGORIES } from '../lib/blogUtils';
 import toast from 'react-hot-toast';
 
-const CATEGORIES = [
-  'Hill & Mountains', 'Sea & Beach', 'Forest & Nature', 
-  'Waterfalls', 'River & Haor', 'Historical Places', 'Island', 'Other'
-];
-
 export default function AddDestination() {
-  const navigate = useNavigate();
   const { user, profile } = useAuth();
-  
-  const [step, setStep] = useState(1);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  
-  const [coverFile, setCoverFile] = useState(null);
-  const [coverPreview, setCoverPreview] = useState('');
-  const [galleryFiles, setGalleryFiles] = useState([]);
-  const [galleryPreviews, setGalleryPreviews] = useState([]);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
 
   const [formData, setFormData] = useState({
-    name: '', category: 'Hill & Mountains', division: '', district: '', 
-    shortDescription: '', googleMapsLink: '', visitDate: '', 
-    transport: '', companions: '', totalCost: '', 
-    experience: '', bestMoment: '', rating: 5, agreed: false
+    name: '',
+    category: 'Beach',
+    description: '',
+    shortDescription: '',
+    coverPhoto: '',
+    gallery: [],
+    videos: [],
+    country: 'বাংলাদেশ',
+    division: '',
+    district: '',
+    upazila: '',
+    union: '',
+    village: '',
+    lat: '',
+    lng: '',
+    googleMapsLink: '',
+    entryFee: '',
+    openingHours: '',
+    bestTime: '',
+    transport: '',
+    contactInfo: '',
+    facilities: [],
+    activities: [],
+    safetyInfo: '',
+    nearbyPlaces: [],
+    totalCost: '',
+    rating: 4.5,
+    status: 'pending',
+    featured: false,
+    trending: false,
+    authorId: user?.uid || '',
+    authorName: profile?.name || 'User',
   });
 
+  const [newFacility, setNewFacility] = useState('');
+  const [newActivity, setNewActivity] = useState('');
+  const [newNearby, setNewNearby] = useState('');
+  const [newVideo, setNewVideo] = useState('');
+
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleCoverChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) return toast.error('ছবির সাইজ ২ মেগাবাইটের কম হতে হবে!');
-      setCoverFile(file);
-      setCoverPreview(URL.createObjectURL(file));
+  // ✅ কভার ফটো আপলোড
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast.error('ছবি ৫ MB এর কম হতে হবে');
+    
+    setUploadingCover(true);
+    try {
+      const res = await uploadToCloudinary(file);
+      setFormData(prev => ({ ...prev, coverPhoto: res.url }));
+      toast.success('কভার ফটো আপলোড হয়েছে!');
+    } catch (err) {
+      toast.error('আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      setUploadingCover(false);
     }
   };
 
-  const handleGalleryChange = (e) => {
+  // ✅ গ্যালারি আপলোড
+  const handleGalleryUpload = async (e) => {
     const files = Array.from(e.target.files);
-    if (files.length + galleryFiles.length > 5) {
-      return toast.error('সর্বোচ্চ ৫টি গ্যালারি ছবি আপলোড করতে পারবেন।');
+    if (files.length === 0) return;
+    
+    setUploadingGallery(true);
+    try {
+      const urls = [];
+      for (const file of files) {
+        if (file.size > 5 * 1024 * 1024) continue;
+        const res = await uploadToCloudinary(file);
+        urls.push(res.url);
+      }
+      setFormData(prev => ({ ...prev, gallery: [...prev.gallery, ...urls] }));
+      toast.success(`${urls.length}টি ছবি আপলোড হয়েছে!`);
+    } catch (err) {
+      toast.error('গ্যালারি আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      setUploadingGallery(false);
     }
-    setGalleryFiles(prev => [...prev, ...files]);
-    const previews = files.map(file => URL.createObjectURL(file));
-    setGalleryPreviews(prev => [...prev, ...previews]);
   };
 
   const removeGalleryImage = (index) => {
-    setGalleryFiles(prev => prev.filter((_, i) => i !== index));
-    setGalleryPreviews(prev => prev.filter((_, i) => i !== index));
+    setFormData(prev => ({
+      ...prev,
+      gallery: prev.gallery.filter((_, i) => i !== index)
+    }));
   };
 
-  // Cloudinary-তে ছবি আপলোড
-  const uploadImageToCloudinary = async (file) => {
-    if (!file) return '';
-    
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-
-    if (!cloudName || !uploadPreset) {
-      toast.error('Cloudinary config missing in .env file!');
-      return '';
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', uploadPreset);
-
-    try {
-      const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await response.json();
-      
-      if (data.secure_url) {
-        return data.secure_url; 
-      } else {
-        throw new Error(data.error?.message || 'Image upload failed');
-      }
-    } catch (error) {
-      console.error("Cloudinary Error:", error);
-      return '';
-    }
+  const addVideo = () => {
+    if (!newVideo.trim()) return;
+    setFormData(prev => ({ ...prev, videos: [...prev.videos, newVideo.trim()] }));
+    setNewVideo('');
   };
 
-  const nextStep = () => {
-    if (step === 1) {
-      if (!formData.name || !formData.district || !formData.division) {
-        return toast.error('Name, Division and District are required!');
-      }
-      if (!coverFile) {
-        return toast.error('Please upload a cover photo!');
-      }
-    }
-    if (step === 3 && !formData.experience) {
-      return toast.error('Please write your travel experience!');
-    }
-    setStep(prev => prev + 1);
-    window.scrollTo(0, 0);
+  const addFacility = () => {
+    if (!newFacility.trim()) return;
+    setFormData(prev => ({ ...prev, facilities: [...prev.facilities, newFacility.trim()] }));
+    setNewFacility('');
   };
 
-  const prevStep = () => {
-    setStep(prev => prev - 1);
-    window.scrollTo(0, 0);
+  const addActivity = () => {
+    if (!newActivity.trim()) return;
+    setFormData(prev => ({ ...prev, activities: [...prev.activities, newActivity.trim()] }));
+    setNewActivity('');
+  };
+
+  const addNearby = () => {
+    if (!newNearby.trim()) return;
+    setFormData(prev => ({ ...prev, nearbyPlaces: [...prev.nearbyPlaces, newNearby.trim()] }));
+    setNewNearby('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.agreed) {
-      return toast.error('Please agree to the Community Guidelines.');
+    if (!formData.name || !formData.district || !formData.coverPhoto) {
+      return toast.error('নাম, জেলা এবং কভার ফটো আবশ্যক');
     }
 
     setLoading(true);
-    toast.loading('Uploading images & saving data...', { id: 'submit' });
-    
     try {
-      let coverPhotoURL = '';
-      if (coverFile) {
-        coverPhotoURL = await uploadImageToCloudinary(coverFile);
-        if (!coverPhotoURL) throw new Error("Cover photo upload failed");
-      }
-
-      let galleryURLs = [];
-      if (galleryFiles.length > 0) {
-        galleryURLs = await Promise.all(galleryFiles.map(file => uploadImageToCloudinary(file)));
-      }
-
-      const destinationData = {
-        ...formData,
-        coverPhoto: coverPhotoURL,
-        galleryPhotos: galleryURLs.filter(url => url !== '').join(','), 
-        authorId: user?.uid || 'anonymous',
-        authorName: profile?.name || 'Explorer',
-        authorAvatar: profile?.avatar || '',
-        status: 'pending',
-        featured: false, // নতুন জায়গা ডিফল্টভাবে ফিচার্ড হবে না
-      };
-
       await addDoc(collection(db, 'destinations'), {
-        ...destinationData,
+        ...formData,
+        lat: parseFloat(formData.lat) || null,
+        lng: parseFloat(formData.lng) || null,
+        entryFee: parseFloat(formData.entryFee) || 0,
+        rating: parseFloat(formData.rating) || 4.5,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-      
-      toast.success('Destination Submitted for Review!', { id: 'submit' });
-      navigate('/destinations');
-      
-    } catch (error) {
-      console.error("Submission failed:", error);
-      toast.error(`Error: ${error.message || 'Something went wrong!'}`, { id: 'submit' });
+
+      toast.success('ডেস্টিনেশন সফলভাবে যোগ হয়েছে! 🎉');
+      navigate('/places');
+    } catch (err) {
+      console.error(err);
+      toast.error('যোগ করতে সমস্যা হয়েছে');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f8f7] dark:bg-gray-900 pb-24 pt-24 px-4 font-sans">
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-screen bg-[#f7f8f7] dark:bg-brand-navy pb-24 pt-20">
+      <div className="max-w-4xl mx-auto px-4">
         
-        <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-gray-800 dark:text-white">Share a Destination</h1>
-          <p className="text-gray-500 mt-2">Add your travel experience to help the community.</p>
-        </div>
+        <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-sm text-gray-500 hover:text-brand-green mb-4 font-medium">
+          <ArrowLeft size={16} /> ফিরে যান
+        </button>
 
-        {/* Progress Bar */}
-        <div className="flex items-center justify-between mb-8 relative">
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-gray-200 dark:bg-gray-700 z-0"></div>
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-green-600 z-0 transition-all duration-300" style={{ width: `${((step - 1) / 3) * 100}%` }}></div>
-          
-          {[1, 2, 3, 4].map(num => (
-            <div key={num} className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm transition-colors ${step >= num ? 'bg-green-600 text-white' : 'bg-white text-gray-400 border-2 border-gray-200 dark:border-gray-700 dark:bg-gray-800'}`}>
-              {step > num ? <CheckCircle2 size={18} /> : num}
-            </div>
-          ))}
-        </div>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-gray-800">
+          <h1 className="text-2xl font-bold text-brand-charcoal dark:text-white mb-6">নতুন ডেস্টিনেশন যোগ করুন</h1>
 
-        <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-6 md:p-8">
-          
-          {/* STEP 1 */}
-          {step === 1 && (
-            <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-4 border-b pb-2 dark:border-gray-700">
-                <MapPin className="text-green-600" /> Basic Information
-              </h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Place Name *</label>
-                  <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="e.g. Sajek Valley" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" required />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Category *</label>
-                  <select name="category" value={formData.category} onChange={handleChange} className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white">
-                    {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Division *</label>
-                  <input type="text" name="division" value={formData.division} onChange={handleChange} placeholder="e.g. Chattogram" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" required />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">District *</label>
-                  <input type="text" name="district" value={formData.district} onChange={handleChange} placeholder="e.g. Rangamati" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" required />
-                </div>
-              </div>
-
-              {/* Cover Photo */}
+          <form onSubmit={handleSubmit} className="space-y-6">
+            
+            {/* Basic Info */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Cover Photo *</label>
-                <div className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-4 text-center hover:bg-gray-50 dark:hover:bg-gray-900 transition relative">
-                  {coverPreview ? (
-                    <div className="relative inline-block">
-                      <img src={coverPreview} alt="Cover Preview" className="h-40 object-cover rounded-lg shadow-sm" />
-                      <button type="button" onClick={() => { setCoverFile(null); setCoverPreview(''); }} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 shadow-md">
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="cursor-pointer flex flex-col items-center justify-center py-6">
-                      <UploadCloud size={40} className="text-green-600 mb-2" />
-                      <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Click to upload cover photo</span>
-                      <span className="text-xs text-gray-500 mt-1">JPG, PNG (Max 2MB)</span>
-                      <input type="file" accept="image/*" onChange={handleCoverChange} className="hidden" />
-                    </label>
-                  )}
-                </div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">জায়গার নাম *</label>
+                <input
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  placeholder="যেমন: সাজেক ভ্যালি"
+                  className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white"
+                  required
+                />
               </div>
-
               <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Short Description *</label>
-                <textarea name="shortDescription" value={formData.shortDescription} onChange={handleChange} placeholder="Write a brief overview..." rows="3" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none resize-none dark:text-white" required></textarea>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ক্যাটাগরি *</label>
+                <select
+                  name="category"
+                  value={formData.category}
+                  onChange={handleChange}
+                  className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white"
+                >
+                  {['Beach', 'Hill', 'Waterfall', 'Forest', 'Historical', 'Haor', 'Resort', 'Other'].map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
               </div>
             </div>
-          )}
 
-          {/* STEP 2 */}
-          {step === 2 && (
-            <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-4 border-b pb-2 dark:border-gray-700">
-                <Navigation className="text-green-600" /> Location & Travel Details
-              </h2>
-              
-              <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Google Maps Link (Optional)</label>
-                <input type="url" name="googleMapsLink" value={formData.googleMapsLink} onChange={handleChange} placeholder="https://maps.google.com/..." className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Visit Date</label>
-                  <input type="date" name="visitDate" value={formData.visitDate} onChange={handleChange} className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Transport Used</label>
-                  <input type="text" name="transport" value={formData.transport} onChange={handleChange} placeholder="e.g. Bus, Bike" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Travel Companions</label>
-                  <input type="text" name="companions" value={formData.companions} onChange={handleChange} placeholder="e.g. Family, Friends" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Total Cost (BDT)</label>
-                  <input type="number" name="totalCost" value={formData.totalCost} onChange={handleChange} placeholder="e.g. 5000" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none dark:text-white" />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3 */}
-          {step === 3 && (
-            <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-4 border-b pb-2 dark:border-gray-700">
-                <Star className="text-green-600" /> Your Experience
-              </h2>
-              
-              <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Your Travel Story *</label>
-                <textarea name="experience" value={formData.experience} onChange={handleChange} placeholder="Describe your journey..." rows="4" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none resize-none dark:text-white" required></textarea>
-              </div>
-
-              <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Best Moment / Highlights</label>
-                <textarea name="bestMoment" value={formData.bestMoment} onChange={handleChange} placeholder="What did you like the most?" rows="2" className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 outline-none resize-none dark:text-white"></textarea>
-              </div>
-
-              <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Overall Rating</label>
-                <div className="flex gap-2">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button type="button" key={star} onClick={() => setFormData({...formData, rating: star})} className="focus:outline-none hover:scale-110 transition-transform">
-                      <Star size={32} className={formData.rating >= star ? "fill-yellow-400 text-yellow-400" : "text-gray-300 dark:text-gray-600"} />
+            {/* Cover Photo */}
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">কভার ফটো *</label>
+              <div className="mt-1 relative h-48 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center">
+                {formData.coverPhoto ? (
+                  <>
+                    <img src={formData.coverPhoto} alt="Cover" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, coverPhoto: '' }))}
+                      className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full"
+                    >
+                      <X size={16} />
                     </button>
+                  </>
+                ) : (
+                  <div className="text-center text-gray-400">
+                    {uploadingCover ? <Loader2 className="animate-spin mx-auto" size={32} /> : (
+                      <>
+                        <Upload size={32} className="mx-auto mb-2" />
+                        <p className="text-sm">কভার ফটো আপলোড করুন</p>
+                      </>
+                    )}
+                  </div>
+                )}
+                {!uploadingCover && (
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCoverUpload}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Gallery */}
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">গ্যালারি (একাধিক ছবি)</label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {formData.gallery.map((img, idx) => (
+                  <div key={idx} className="relative w-20 h-20 rounded-lg overflow-hidden border border-gray-200">
+                    <img src={img} alt="" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => removeGalleryImage(idx)}
+                      className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                <label className="w-20 h-20 rounded-lg border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center cursor-pointer hover:border-brand-green transition">
+                  {uploadingGallery ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} className="text-gray-400" />}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleGalleryUpload}
+                    className="hidden"
+                    disabled={uploadingGallery}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Description */}
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">বিস্তারিত বর্ণনা</label>
+              <textarea
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                rows={4}
+                placeholder="জায়গার বিস্তারিত পরিচিতি..."
+                className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white resize-none"
+              />
+            </div>
+
+            {/* Location Details */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">দেশ</label>
+                <input type="text" name="country" value={formData.country} onChange={handleChange} className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">বিভাগ</label>
+                <select name="division" value={formData.division} onChange={handleChange} className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white">
+                  <option value="">সিলেক্ট করুন</option>
+                  {['Dhaka', 'Chattogram', 'Rajshahi', 'Khulna', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh'].map(div => (
+                    <option key={div} value={div}>{div}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">জেলা *</label>
+                <input type="text" name="district" value={formData.district} onChange={handleChange} placeholder="যেমন: রাঙ্গামাটি" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" required />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">উপজেলা</label>
+                <input type="text" name="upazila" value={formData.upazila} onChange={handleChange} className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+            </div>
+
+            {/* GPS */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">Latitude</label>
+                <input type="text" name="lat" value={formData.lat} onChange={handleChange} placeholder="23.3833" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">Longitude</label>
+                <input type="text" name="lng" value={formData.lng} onChange={handleChange} placeholder="92.2833" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+            </div>
+
+            {/* Google Maps Link */}
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">Google Maps লিংক</label>
+              <input type="text" name="googleMapsLink" value={formData.googleMapsLink} onChange={handleChange} placeholder="https://maps.google.com/..." className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+            </div>
+
+            {/* Facilities & Activities */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">সুবিধাসমূহ</label>
+                <div className="flex gap-2 mt-1">
+                  <input type="text" value={newFacility} onChange={(e) => setNewFacility(e.target.value)} placeholder="যেমন: হোটেল" className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+                  <button type="button" onClick={addFacility} className="px-4 bg-brand-green text-white rounded-xl font-bold">+</button>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {formData.facilities.map((f, idx) => (
+                    <span key={idx} className="bg-green-100 text-green-700 text-xs px-3 py-1 rounded-full flex items-center gap-1">
+                      {f}
+                      <button type="button" onClick={() => setFormData(prev => ({ ...prev, facilities: prev.facilities.filter((_, i) => i !== idx) }))}>×</button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">কী কী করা যাবে</label>
+                <div className="flex gap-2 mt-1">
+                  <input type="text" value={newActivity} onChange={(e) => setNewActivity(e.target.value)} placeholder="যেমন: ট্রেকিং" className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+                  <button type="button" onClick={addActivity} className="px-4 bg-brand-green text-white rounded-xl font-bold">+</button>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {formData.activities.map((a, idx) => (
+                    <span key={idx} className="bg-orange-100 text-orange-700 text-xs px-3 py-1 rounded-full flex items-center gap-1">
+                      {a}
+                      <button type="button" onClick={() => setFormData(prev => ({ ...prev, activities: prev.activities.filter((_, i) => i !== idx) }))}>×</button>
+                    </span>
                   ))}
                 </div>
               </div>
             </div>
-          )}
 
-          {/* STEP 4 */}
-          {step === 4 && (
-            <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h2 className="text-xl font-bold text-gray-800 dark:text-white flex items-center gap-2 mb-4 border-b pb-2 dark:border-gray-700">
-                <ImageIcon className="text-green-600" /> Gallery Photos & Submit
-              </h2>
-              
-              <div>
-                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Add Gallery Photos (Max 5)</label>
-                <div className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-4 text-center hover:bg-gray-50 dark:hover:bg-gray-900 transition relative">
-                  <label className="cursor-pointer flex flex-col items-center justify-center py-4">
-                    <UploadCloud size={32} className="text-green-600 mb-2" />
-                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Click to upload multiple photos</span>
-                    <input type="file" accept="image/*" multiple onChange={handleGalleryChange} className="hidden" />
-                  </label>
-                </div>
-
-                {galleryPreviews.length > 0 && (
-                  <div className="grid grid-cols-3 md:grid-cols-5 gap-3 mt-4">
-                    {galleryPreviews.map((preview, index) => (
-                      <div key={index} className="relative group">
-                        <img src={preview} alt={`Gallery ${index}`} className="w-full h-24 object-cover rounded-lg shadow-sm" />
-                        <button type="button" onClick={() => removeGalleryImage(index)} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition shadow-md">
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+            {/* Nearby Places */}
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">কাছাকাছি জায়গা</label>
+              <div className="flex gap-2 mt-1">
+                <input type="text" value={newNearby} onChange={(e) => setNewNearby(e.target.value)} placeholder="যেমন: কংলাক পাহাড়" className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+                <button type="button" onClick={addNearby} className="px-4 bg-brand-green text-white rounded-xl font-bold">+</button>
               </div>
-
-              <div className="bg-green-50 dark:bg-gray-900/50 p-4 rounded-xl border border-green-200 dark:border-gray-700 mt-6">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input type="checkbox" name="agreed" checked={formData.agreed} onChange={handleChange} className="mt-1 w-5 h-5 accent-green-600" />
-                  <span className="text-sm text-gray-700 dark:text-gray-300">
-                    I confirm that the information provided is accurate and I agree to the <span className="text-green-600 font-bold">Community Guidelines</span>.
+              <div className="flex flex-wrap gap-2 mt-2">
+                {formData.nearbyPlaces.map((n, idx) => (
+                  <span key={idx} className="bg-blue-100 text-blue-700 text-xs px-3 py-1 rounded-full flex items-center gap-1">
+                    {n}
+                    <button type="button" onClick={() => setFormData(prev => ({ ...prev, nearbyPlaces: prev.nearbyPlaces.filter((_, i) => i !== idx) }))}>×</button>
                   </span>
-                </label>
+                ))}
               </div>
             </div>
-          )}
 
-          {/* Navigation Buttons */}
-          <div className="flex justify-between items-center mt-8 pt-6 border-t border-gray-100 dark:border-gray-700">
-            {step > 1 ? (
-              <button type="button" onClick={prevStep} className="px-5 py-2.5 rounded-xl font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 transition flex items-center gap-2 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">
-                <ArrowLeft size={18} /> Back
-              </button>
-            ) : <div></div>}
+            {/* Other Info */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">প্রবেশ মূল্য (৳)</label>
+                <input type="number" name="entryFee" value={formData.entryFee} onChange={handleChange} placeholder="50" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">খোলা থাকার সময়</label>
+                <input type="text" name="openingHours" value={formData.openingHours} onChange={handleChange} placeholder="সকাল ৮টা - সন্ধ্যা ৬টা" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">সেরা সময়</label>
+                <input type="text" name="bestTime" value={formData.bestTime} onChange={handleChange} placeholder="শীতকাল" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+            </div>
 
-            {step < 4 ? (
-              <button type="button" onClick={nextStep} className="px-6 py-2.5 rounded-xl font-bold text-white bg-green-600 hover:bg-green-700 transition flex items-center gap-2 shadow-md">
-                Next Step <ArrowRight size={18} />
-              </button>
-            ) : (
-              <button type="submit" disabled={loading} className="px-8 py-3 rounded-xl font-bold text-white bg-green-600 hover:bg-green-700 transition shadow-lg disabled:opacity-50 flex items-center gap-2">
-                {loading ? <><Loader2 className="animate-spin" size={18} /> Submitting...</> : <>Submit for Review <CheckCircle2 size={18} /></>}
-              </button>
-            )}
-          </div>
-        </form>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">যোগাযোগ</label>
+                <input type="text" name="contactInfo" value={formData.contactInfo} onChange={handleChange} placeholder="+8801XXXXXXXXX" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">যাতায়াতের মাধ্যম</label>
+                <input type="text" name="transport" value={formData.transport} onChange={handleChange} placeholder="বাস, জিপ" className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white" />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">নিরাপত্তা নির্দেশনা</label>
+              <textarea
+                name="safetyInfo"
+                value={formData.safetyInfo}
+                onChange={handleChange}
+                rows={3}
+                placeholder="নিরাপত্তা সম্পর্কিত তথ্য..."
+                className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white resize-none"
+              />
+            </div>
+
+            {/* Submit */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-brand-green text-white py-3 rounded-xl font-bold hover:bg-green-800 transition flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="animate-spin" size={18} /> : 'ডেস্টিনেশন যোগ করুন'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

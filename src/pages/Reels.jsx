@@ -1,379 +1,672 @@
 import { useState, useEffect, useRef } from 'react';
-import { 
-  collection, query, where, onSnapshot, 
-  doc, updateDoc, arrayUnion, arrayRemove, increment, addDoc, serverTimestamp 
+import { useNavigate, Link } from 'react-router-dom';
+import {
+  collection, query, orderBy, limit, onSnapshot, getDocs,
+  doc, updateDoc, increment, arrayUnion, arrayRemove, addDoc,
+  serverTimestamp, deleteDoc
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Heart, MessageCircle, Send, Music, Volume2, VolumeX, 
-  MapPin, Bookmark, Eye, X, Loader2, Play 
+import { uploadToCloudinary } from '../lib/cloudinary';
+import {
+  Heart, MessageCircle, Share2, Bookmark, Volume2, VolumeX,
+  Play, Pause, Plus, Upload, X, Send, Trash2, MapPin, Music,
+  Loader2, ChevronUp, ChevronDown, UserPlus, Check, Eye,
+  MoreVertical, Flag, Clock, Users, Sparkles
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 export default function Reels() {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
+
   const [reels, setReels] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('foryou');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [showUpload, setShowUpload] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadData, setUploadData] = useState({
+    video: null,
+    caption: '',
+    hashtags: '',
+    location: '',
+  });
+  const [uploadProgress, setUploadProgress] = useState(0);
 
+  const containerRef = useRef(null);
+  const videoRefs = useRef({});
+
+  // ✅ রিলস লোড
   useEffect(() => {
     setLoading(true);
-    // ✅ blogs কালেকশন থেকে ডাটা আনা হচ্ছে
-    const q = query(
-      collection(db, 'blogs'),
-      where('status', '==', 'published')
-    );
+    const q = query(collection(db, 'reels'), orderBy('createdAt', 'desc'), limit(50));
 
     const unsub = onSnapshot(q, (snap) => {
-      const allBlogs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      
-      // ✅ শুধু ভিডিও (videoUrl বা youtubeUrl) থাকা পোস্টগুলো ফিল্টার করা হচ্ছে
-      let videoBlogs = allBlogs.filter(blog => blog.videoUrl || blog.youtubeUrl);
-      
-      // ✅ Following ট্যাবের জন্য ফিল্টার
-      if (activeTab === 'following' && profile?.following?.length > 0) {
-        videoBlogs = videoBlogs.filter(blog => profile.following.includes(blog.authorId));
-      }
-
-      // নতুন ভিডিও আগে দেখাবে
-      videoBlogs.sort((a, b) => {
-        const timeA = a.createdAt?.toMillis?.() || 0;
-        const timeB = b.createdAt?.toMillis?.() || 0;
-        return timeB - timeA;
-      });
-
-      setReels(videoBlogs);
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setReels(data);
       setLoading(false);
     }, (err) => {
       console.error(err);
       setLoading(false);
     });
 
-    return unsub;
-  }, [activeTab, profile?.following]);
+    return () => unsub();
+  }, []);
 
-  if (loading) {
-    return (
-      <div className="h-[calc(100vh-4rem)] flex items-center justify-center bg-black">
-        <Loader2 className="animate-spin text-brand-green" size={40} />
-      </div>
-    );
-  }
+  // ✅ ভিডিও অটো প্লে
+  useEffect(() => {
+    if (reels.length === 0) return;
 
-  return (
-    <div className="h-[calc(100vh-4rem)] bg-black relative">
-      
-      {/* Top Tabs */}
-      <div className="absolute top-4 left-0 right-0 z-40 flex justify-center gap-6 pointer-events-none">
-        <button 
-          onClick={() => setActiveTab('foryou')}
-          className={`pointer-events-auto text-sm font-bold pb-1 transition ${activeTab === 'foryou' ? 'text-white border-b-2 border-white drop-shadow-md' : 'text-white/60'}`}
-        >
-          For You
-        </button>
-        <button 
-          onClick={() => setActiveTab('following')}
-          className={`pointer-events-auto text-sm font-bold pb-1 transition ${activeTab === 'following' ? 'text-white border-b-2 border-white drop-shadow-md' : 'text-white/60'}`}
-        >
-          Following
-        </button>
-      </div>
-
-      {reels.length === 0 ? (
-        <div className="h-full flex flex-col items-center justify-center text-white px-4 text-center">
-          <Play size={48} className="mb-4 text-gray-600" />
-          <h2 className="text-xl font-bold mb-2">কোনো Reels নেই</h2>
-          <p className="text-gray-400 text-sm mb-6">ব্লগে ভিডিও পোস্ট করলে এখানে দেখা যাবে!</p>
-          <Link to="/blog" className="bg-brand-green text-white px-6 py-2.5 rounded-full font-semibold">
-            ভিডিও পোস্ট করুন
-          </Link>
-        </div>
-      ) : (
-        <div className="h-full bg-black overflow-y-scroll snap-y snap-mandatory hide-scrollbar">
-          {reels.map((reel) => (
-            <ReelItem key={reel.id} reel={reel} currentUser={user} profile={profile} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ReelItem({ reel, currentUser, profile }) {
-  const videoRef = useRef(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [muted, setMuted] = useState(true);
-  
-  const [liked, setLiked] = useState(reel.likes?.includes(currentUser?.uid));
-  const [likeCount, setLikeCount] = useState(reel.likesCount || 0);
-  const [saved, setSaved] = useState(profile?.savedPosts?.includes(reel.id));
-  const [showHeart, setShowHeart] = useState(false);
-  const [progress, setProgress] = useState(0);
-  
-  const [showComments, setShowComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
-
-  const lastTap = useRef(0);
-  const handleVideoTap = () => {
-    const now = Date.now();
-    const DOUBLE_TAP_DELAY = 300;
-    
-    if (now - lastTap.current < DOUBLE_TAP_DELAY) {
-      if (!liked) toggleLike();
-      setShowHeart(true);
-      setTimeout(() => setShowHeart(false), 800);
-    } else {
-      if (isPlaying) {
-        videoRef.current?.pause();
-        setIsPlaying(false);
+    Object.values(videoRefs.current).forEach((video, idx) => {
+      if (!video) return;
+      if (idx === activeIndex) {
+        video.play().catch(() => {});
       } else {
-        videoRef.current?.play().catch(() => {});
-        setIsPlaying(true);
+        video.pause();
+        video.currentTime = 0;
+      }
+    });
+
+    // ভিউ কাউন্ট বাড়ানো
+    const currentReel = reels[activeIndex];
+    if (currentReel && user) {
+      const viewKey = `viewed_reel_${currentReel.id}`;
+      if (!sessionStorage.getItem(viewKey)) {
+        updateDoc(doc(db, 'reels', currentReel.id), {
+          viewsCount: increment(1),
+        }).catch(() => {});
+        sessionStorage.setItem(viewKey, 'true');
       }
     }
-    lastTap.current = now;
-  };
+  }, [activeIndex, reels, user]);
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          videoRef.current?.play().catch(() => {});
-          setIsPlaying(true);
-          if (currentUser) {
-            // ✅ blogs কালেকশনে ভিউ বাড়ানো
-            const ref = doc(db, 'blogs', reel.id);
-            updateDoc(ref, { views: increment(1) }).catch(() => {});
-          }
-        } else {
-          videoRef.current?.pause();
-          setIsPlaying(false);
-        }
-      },
-      { threshold: 0.6 }
-    );
-    if (videoRef.current) observer.observe(videoRef.current);
-    return () => observer.disconnect();
-  }, [reel.id, currentUser]);
-
-  const handleTimeUpdate = () => {
-    if (videoRef.current) {
-      const p = (videoRef.current.currentTime / videoRef.current.duration) * 100;
-      setProgress(p || 0);
+  // ✅ Swipe Up/Down
+  const handleScroll = (e) => {
+    const container = e.target;
+    const scrollTop = container.scrollTop;
+    const height = container.clientHeight;
+    const newIndex = Math.round(scrollTop / height);
+    if (newIndex !== activeIndex) {
+      setActiveIndex(newIndex);
     }
   };
 
-  const toggleLike = async () => {
-    if (!currentUser) return toast.error('লগইন করুন');
+  // ✅ Like
+  const handleLike = async (reel) => {
+    if (!user) return toast.error('লগইন করুন');
+    const isLiked = reel.likes?.includes(user.uid);
     try {
-      const ref = doc(db, 'blogs', reel.id);
-      await updateDoc(ref, {
-        likes: liked ? arrayRemove(currentUser.uid) : arrayUnion(currentUser.uid),
-        likesCount: likeCount + (liked ? -1 : 1)
+      await updateDoc(doc(db, 'reels', reel.id), {
+        likes: isLiked ? arrayRemove(user.uid) : arrayUnion(user.uid),
+        likesCount: increment(isLiked ? -1 : 1),
       });
-      setLiked(!liked);
-      setLikeCount(c => c + (liked ? -1 : 1));
-    } catch (error) { console.error(error); }
+    } catch (err) {
+      toast.error('লাইক করতে সমস্যা হয়েছে');
+    }
   };
 
-  const toggleSave = async () => {
-    if (!currentUser) return toast.error('লগইন করুন');
+  // ✅ Save
+  const handleSave = async (reel) => {
+    if (!user) return toast.error('লগইন করুন');
+    const isSaved = profile?.savedReels?.includes(reel.id);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), {
-        savedPosts: saved ? arrayRemove(reel.id) : arrayUnion(reel.id),
+      await updateDoc(doc(db, 'users', user.uid), {
+        savedReels: isSaved ? arrayRemove(reel.id) : arrayUnion(reel.id),
       });
-      setSaved(!saved);
-      toast.success(saved ? 'সেভ থেকে সরানো হয়েছে' : 'সেভ করা হয়েছে');
-    } catch (error) { console.error(error); }
+      toast.success(isSaved ? 'সেভ থেকে সরানো হয়েছে' : 'সেভ করা হয়েছে');
+    } catch (err) {
+      toast.error('সেভ করতে সমস্যা হয়েছে');
+    }
   };
 
-  const handleShare = async () => {
-    const url = `${window.location.origin}/blog/${reel.id}`;
+  // ✅ Share
+  const handleShare = async (reel) => {
+    const url = `${window.location.origin}/reels?reel=${reel.id}`;
     if (navigator.share) {
-      try { await navigator.share({ title: 'DDA Reel', text: reel.title, url }); } catch (e) {}
+      try {
+        await navigator.share({ title: reel.caption, url });
+      } catch (e) {}
     } else {
-      navigator.clipboard.writeText(url);
-      toast.success('লিংক কপি হয়েছে');
+      await navigator.clipboard.writeText(url);
+      toast.success('লিংক কপি হয়েছে!');
     }
   };
 
-  const handleAddComment = async (e) => {
+  // ✅ Follow
+  const handleFollow = async (creatorId) => {
+    if (!user) return toast.error('লগইন করুন');
+    const isFollowing = profile?.friends?.includes(creatorId);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        friends: isFollowing ? arrayRemove(creatorId) : arrayUnion(creatorId),
+      });
+      toast.success(isFollowing ? 'আনফলো করা হয়েছে' : 'ফলো করা হয়েছে');
+    } catch (err) {
+      toast.error('সমস্যা হয়েছে');
+    }
+  };
+
+  // ✅ Comments লোড
+  const openComments = async (reel) => {
+    setShowComments(true);
+    setCommentsLoading(true);
+    try {
+      const q = query(collection(db, 'reels', reel.id, 'comments'), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      setComments(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  // ✅ Comment পাঠানো
+  const handleComment = async (e) => {
     e.preventDefault();
-    if (!currentUser) return toast.error('লগইন করুন');
-    if (!commentText.trim()) return;
+    if (!commentText.trim() || !user) return;
+    const reel = reels[activeIndex];
+    if (!reel) return;
 
     try {
-      await addDoc(collection(db, 'blogComments'), {
-        blogId: reel.id,
-        authorId: currentUser.uid,
+      await addDoc(collection(db, 'reels', reel.id, 'comments'), {
+        reelId: reel.id,
+        authorId: user.uid,
         authorName: profile?.name || 'User',
         authorAvatar: profile?.avatar || '',
         text: commentText.trim(),
         createdAt: serverTimestamp(),
       });
-      
-      await updateDoc(doc(db, 'blogs', reel.id), {
-        commentCount: increment(1)
+      await updateDoc(doc(db, 'reels', reel.id), {
+        commentsCount: increment(1),
       });
-      
       setCommentText('');
-      toast.success('কমেন্ট যোগ হয়েছে!');
-    } catch (error) {
-      console.error(error);
+      toast.success('কমেন্ট যোগ হয়েছে');
+      openComments(reel);
+    } catch (err) {
       toast.error('কমেন্ট করতে সমস্যা হয়েছে');
     }
   };
 
-  const getYouTubeEmbedUrl = (url) => {
-    if (!url) return null;
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
-    const match = url.match(regExp);
-    return (match && match[2].length === 11) ? `https://www.youtube.com/embed/${match[2]}?autoplay=1&mute=1&controls=0&modestbranding=1` : null;
+  // ✅ Comment ডিলিট
+  const handleDeleteComment = async (commentId) => {
+    const reel = reels[activeIndex];
+    if (!reel || !window.confirm('কমেন্ট ডিলিট করতে চান?')) return;
+    try {
+      await deleteDoc(doc(db, 'reels', reel.id, 'comments', commentId));
+      await updateDoc(doc(db, 'reels', reel.id), {
+        commentsCount: increment(-1),
+      });
+      openComments(reel);
+      toast.success('কমেন্ট ডিলিট হয়েছে');
+    } catch (err) {
+      toast.error('ডিলিট করতে সমস্যা হয়েছে');
+    }
   };
-  const embedUrl = getYouTubeEmbedUrl(reel.youtubeUrl);
+
+  // ✅ ভিডিও আপলোড
+  const handleVideoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('video/')) return toast.error('শুধু ভিডিও ফাইল দিন');
+    if (file.size > 100 * 1024 * 1024) return toast.error('ভিডিও ১০০ MB এর কম হতে হবে');
+
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const res = await uploadToCloudinary(
+        file,
+        (percent) => setUploadProgress(percent),
+        'dda/reels',
+        'video'
+      );
+      setUploadData(prev => ({ ...prev, video: res.url }));
+      toast.success('ভিডিও আপলোড হয়েছে');
+    } catch (err) {
+      console.error(err);
+      toast.error('ভিডিও আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // ✅ রিল পাবলিশ
+  const handlePublishReel = async () => {
+    if (!uploadData.video) return toast.error('ভিডিও আপলোড করুন');
+    if (!user) return toast.error('লগইন করুন');
+
+    setUploading(true);
+    try {
+      const hashtags = uploadData.hashtags
+        .split(',')
+        .map(t => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+
+      await addDoc(collection(db, 'reels'), {
+        creatorId: user.uid,
+        creatorName: profile?.name || 'User',
+        creatorAvatar: profile?.avatar || '',
+        creatorUsername: profile?.username || '',
+        videoUrl: uploadData.video,
+        caption: uploadData.caption,
+        hashtags,
+        location: uploadData.location,
+        likes: [],
+        likesCount: 0,
+        commentsCount: 0,
+        sharesCount: 0,
+        viewsCount: 0,
+        createdAt: serverTimestamp(),
+      });
+
+      toast.success('রিল পাবলিশ হয়েছে! 🎉');
+      setShowUpload(false);
+      setUploadData({ video: null, caption: '', hashtags: '', location: '' });
+    } catch (err) {
+      console.error(err);
+      toast.error('পাবলিশ করতে সমস্যা হয়েছে');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // ✅ রিল ডিলিট
+  const handleDeleteReel = async (reelId) => {
+    if (!window.confirm('রিলটি ডিলিট করতে চান?')) return;
+    try {
+      await deleteDoc(doc(db, 'reels', reelId));
+      toast.success('রিল ডিলিট হয়েছে');
+    } catch (err) {
+      toast.error('ডিলিট করতে সমস্যা হয়েছে');
+    }
+  };
+
+  const currentReel = reels[activeIndex];
+  const isFollowing = (creatorId) => profile?.friends?.includes(creatorId);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-black flex items-center justify-center">
+        <Loader2 className="animate-spin text-white" size={48} />
+      </div>
+    );
+  }
+
+  if (reels.length === 0) {
+    return (
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center text-white p-4">
+        <Sparkles size={64} className="text-gray-600 mb-4" />
+        <h2 className="text-xl font-bold mb-2">কোনো রিল নেই</h2>
+        <p className="text-gray-400 mb-6 text-center">প্রথম রিলটি আপনিই তৈরি করুন!</p>
+        <button
+          onClick={() => setShowUpload(true)}
+          className="bg-brand-green text-white px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-green-700 transition"
+        >
+          <Plus size={18} /> রিল আপলোড করুন
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="relative w-full h-full snap-start flex items-center justify-center bg-black overflow-hidden">
-      
-      {/* Progress Bar */}
-      <div className="absolute top-0 left-0 right-0 h-1 bg-white/20 z-40">
-        <div className="h-full bg-white transition-all duration-200" style={{ width: `${progress}%` }} />
-      </div>
+    <div className="min-h-screen bg-black relative">
 
-      {/* Video Player */}
-      <div className="w-full h-full relative" onClick={handleVideoTap}>
-        {reel.videoUrl ? (
-          <video
-            ref={videoRef}
-            src={reel.videoUrl}
-            className="w-full h-full object-contain"
-            loop
-            playsInline
-            muted={muted}
-            onTimeUpdate={handleTimeUpdate}
-            poster={reel.coverImage}
-          />
-        ) : embedUrl ? (
-          <iframe 
-            src={embedUrl}
-            title="YouTube video" 
-            frameBorder="0" 
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-            allowFullScreen
-            className="w-full h-full object-contain pointer-events-none"
-          ></iframe>
-        ) : null}
+      {/* Upload Button (Desktop) */}
+      <button
+        onClick={() => setShowUpload(true)}
+        className="fixed top-20 right-4 z-40 bg-brand-green text-white p-3 rounded-full shadow-lg hover:scale-105 transition hidden md:flex items-center justify-center"
+        title="Upload Reel"
+      >
+        <Plus size={24} />
+      </button>
 
-        {/* Gradient Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/80 pointer-events-none" />
-      </div>
+      {/* Reels Feed */}
+      <div
+        ref={containerRef}
+        onScroll={handleScroll}
+        className="h-screen overflow-y-scroll snap-y snap-mandatory scrollbar-hide"
+      >
+        {reels.map((reel, index) => {
+          const isLiked = reel.likes?.includes(user?.uid);
+          const isSaved = profile?.savedReels?.includes(reel.id);
+          const creatorFollowing = isFollowing(reel.creatorId);
+          const isOwnReel = reel.creatorId === user?.uid;
 
-      {/* Double Tap Heart */}
-      {showHeart && (
-        <div className="absolute inset-0 flex items-center justify-center z-50 pointer-events-none">
-          <Heart size={100} className="text-white fill-white animate-ping" />
-        </div>
-      )}
-
-      {/* Play Icon */}
-      {!isPlaying && reel.videoUrl && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
-          <div className="w-16 h-16 bg-black/50 rounded-full flex items-center justify-center backdrop-blur-sm">
-            <div className="w-0 h-0 border-t-[8px] border-t-transparent border-l-[14px] border-l-white border-b-[8px] border-b-transparent ml-1"></div>
-          </div>
-        </div>
-      )}
-
-      {/* Sound Toggle */}
-      {reel.videoUrl && (
-        <button 
-          onClick={(e) => { e.stopPropagation(); setMuted(!muted); }} 
-          className="absolute top-16 right-4 z-30 bg-black/40 p-2.5 rounded-full text-white backdrop-blur-sm hover:bg-black/60 transition"
-        >
-          {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-        </button>
-      )}
-
-      {/* Overlay Info (Bottom Left) */}
-      <div className="absolute bottom-4 left-4 right-16 z-20 flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <img src={reel.authorAvatar || `https://ui-avatars.com/api/?name=${reel.authorName}`} className="w-10 h-10 rounded-full border-2 border-white object-cover" alt="" />
-          <Link to={`/profile/${reel.authorId}`} className="text-white font-bold text-sm hover:underline">{reel.authorName}</Link>
-          <button className="border border-white text-white text-[10px] px-2 py-0.5 rounded-md hover:bg-white/20 ml-1">Follow</button>
-        </div>
-        
-        <p className="text-white text-sm font-semibold line-clamp-2">{reel.title}</p>
-        <p className="text-white/80 text-xs line-clamp-2">{reel.excerpt || reel.content?.substring(0, 80)}...</p>
-        
-        {reel.district && (
-          <p className="text-gray-300 text-xs flex items-center gap-1">
-            <MapPin size={12} /> {reel.district}
-          </p>
-        )}
-
-        <div className="flex items-center gap-3 text-xs text-white/80 mt-1">
-          <span className="flex items-center gap-1"><Eye size={12} /> {reel.views || 0} views</span>
-          <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full backdrop-blur-sm">
-            <Music size={12} /> Original Audio
-          </div>
-        </div>
-      </div>
-
-      {/* Action Buttons (Right Side) */}
-      <div className="absolute right-3 bottom-10 flex flex-col items-center gap-5 z-20">
-        <button onClick={toggleLike} className="flex flex-col items-center gap-1 group">
-          <div className="p-3 bg-black/40 rounded-full group-hover:bg-black/60 transition backdrop-blur-sm">
-            <Heart size={26} className={liked ? 'fill-red-500 text-red-500' : 'text-white'} />
-          </div>
-          <span className="text-xs font-semibold text-white">{likeCount}</span>
-        </button>
-        
-        <button onClick={() => setShowComments(true)} className="flex flex-col items-center gap-1 group">
-          <div className="p-3 bg-black/40 rounded-full group-hover:bg-black/60 transition backdrop-blur-sm">
-            <MessageCircle size={26} className="text-white" />
-          </div>
-          <span className="text-xs font-semibold text-white">{reel.commentCount || 0}</span>
-        </button>
-        
-        <button onClick={handleShare} className="flex flex-col items-center gap-1 group">
-          <div className="p-3 bg-black/40 rounded-full group-hover:bg-black/60 transition backdrop-blur-sm">
-            <Send size={26} className="text-white" />
-          </div>
-          <span className="text-xs font-semibold text-white">Share</span>
-        </button>
-
-        <button onClick={toggleSave} className="flex flex-col items-center gap-1 group">
-          <div className="p-3 bg-black/40 rounded-full group-hover:bg-black/60 transition backdrop-blur-sm">
-            <Bookmark size={26} className={saved ? 'fill-white text-white' : 'text-white'} />
-          </div>
-        </button>
-      </div>
-
-      {/* Comment Bottom Sheet */}
-      {showComments && (
-        <div className="absolute inset-0 bg-black/60 z-50 flex flex-col justify-end">
-          <div className="bg-white dark:bg-gray-900 rounded-t-3xl h-2/3 flex flex-col animate-in slide-in-from-bottom-full duration-300">
-            <div className="flex justify-between items-center p-4 border-b dark:border-gray-800">
-              <h3 className="font-bold text-brand-charcoal dark:text-white">কমেন্টস ({reel.commentCount || 0})</h3>
-              <button onClick={() => setShowComments(false)}><X size={20} className="text-gray-500" /></button>
-            </div>
-            
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50 dark:bg-gray-800">
-              <p className="text-center text-gray-500 text-sm py-4">কমেন্ট লোড হচ্ছে...</p>
-            </div>
-            
-            <form onSubmit={handleAddComment} className="p-3 border-t dark:border-gray-800 flex gap-2 bg-white dark:bg-gray-900">
-              <img src={profile?.avatar || `https://ui-avatars.com/api/?name=${profile?.name}`} className="w-8 h-8 rounded-full" alt="" />
-              <input 
-                value={commentText} 
-                onChange={(e) => setCommentText(e.target.value)} 
-                placeholder="একটি কমেন্ট লিখুন..." 
-                className="flex-1 bg-gray-100 dark:bg-gray-800 rounded-full px-4 text-sm outline-none text-gray-800 dark:text-white" 
+          return (
+            <div
+              key={reel.id}
+              className="relative h-screen w-full snap-start flex items-center justify-center bg-black"
+            >
+              {/* Video */}
+              <video
+                ref={(el) => (videoRefs.current[index] = el)}
+                src={reel.videoUrl}
+                className="w-full h-full object-contain"
+                loop
+                muted={muted}
+                playsInline
+                onClick={() => {
+                  const v = videoRefs.current[index];
+                  if (v) {
+                    if (v.paused) v.play();
+                    else v.pause();
+                  }
+                }}
               />
-              <button type="submit" className="text-brand-green font-bold text-sm px-2">Post</button>
-            </form>
+
+              {/* Top Overlay - Mute/Unmute */}
+              <div className="absolute top-4 right-4 z-20 flex gap-2">
+                <button
+                  onClick={() => setMuted(!muted)}
+                  className="bg-black/50 backdrop-blur-md p-2.5 rounded-full text-white hover:bg-black/70 transition"
+                >
+                  {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                </button>
+              </div>
+
+              {/* Bottom Overlay - Info & Actions */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+
+              {/* Right Side Actions */}
+              <div className="absolute bottom-20 right-4 z-20 flex flex-col items-center gap-5">
+                {/* Creator Avatar + Follow */}
+                <div className="relative">
+                  <Link to={`/profile/${reel.creatorId}`}>
+                    <img
+                      src={reel.creatorAvatar || `https://ui-avatars.com/api/?name=${reel.creatorName}`}
+                      alt={reel.creatorName}
+                      className="w-12 h-12 rounded-full object-cover border-2 border-white"
+                    />
+                  </Link>
+                  {!isOwnReel && (
+                    <button
+                      onClick={() => handleFollow(reel.creatorId)}
+                      className={`absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full flex items-center justify-center text-white text-xs ${
+                        creatorFollowing ? 'bg-gray-600' : 'bg-brand-green'
+                      }`}
+                    >
+                      {creatorFollowing ? <Check size={12} /> : <Plus size={12} />}
+                    </button>
+                  )}
+                </div>
+
+                {/* Like */}
+                <button
+                  onClick={() => handleLike(reel)}
+                  className="flex flex-col items-center gap-1 text-white"
+                >
+                  <div className={`p-2 rounded-full ${isLiked ? 'bg-red-500' : 'bg-black/50 backdrop-blur-md'}`}>
+                    <Heart size={22} className={isLiked ? 'fill-white' : ''} />
+                  </div>
+                  <span className="text-xs font-semibold">{reel.likesCount || 0}</span>
+                </button>
+
+                {/* Comment */}
+                <button
+                  onClick={() => openComments(reel)}
+                  className="flex flex-col items-center gap-1 text-white"
+                >
+                  <div className="p-2 rounded-full bg-black/50 backdrop-blur-md">
+                    <MessageCircle size={22} />
+                  </div>
+                  <span className="text-xs font-semibold">{reel.commentsCount || 0}</span>
+                </button>
+
+                {/* Share */}
+                <button
+                  onClick={() => handleShare(reel)}
+                  className="flex flex-col items-center gap-1 text-white"
+                >
+                  <div className="p-2 rounded-full bg-black/50 backdrop-blur-md">
+                    <Share2 size={22} />
+                  </div>
+                  <span className="text-xs font-semibold">Share</span>
+                </button>
+
+                {/* Save */}
+                <button
+                  onClick={() => handleSave(reel)}
+                  className="flex flex-col items-center gap-1 text-white"
+                >
+                  <div className={`p-2 rounded-full ${isSaved ? 'bg-brand-green' : 'bg-black/50 backdrop-blur-md'}`}>
+                    <Bookmark size={22} className={isSaved ? 'fill-white' : ''} />
+                  </div>
+                  <span className="text-xs font-semibold">Save</span>
+                </button>
+
+                {/* Delete (own reel) */}
+                {isOwnReel && (
+                  <button
+                    onClick={() => handleDeleteReel(reel.id)}
+                    className="flex flex-col items-center gap-1 text-red-400"
+                  >
+                    <div className="p-2 rounded-full bg-black/50 backdrop-blur-md">
+                      <Trash2 size={22} />
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              {/* Bottom Left Info */}
+              <div className="absolute bottom-6 left-4 right-20 z-20 text-white">
+                <Link to={`/profile/${reel.creatorId}`} className="flex items-center gap-2 mb-2">
+                  <img
+                    src={reel.creatorAvatar || `https://ui-avatars.com/api/?name=${reel.creatorName}`}
+                    alt={reel.creatorName}
+                    className="w-10 h-10 rounded-full object-cover border-2 border-white"
+                  />
+                  <div>
+                    <p className="font-bold text-sm">{reel.creatorName}</p>
+                    <p className="text-xs opacity-80">@{reel.creatorUsername || 'user'}</p>
+                  </div>
+                </Link>
+
+                {reel.caption && (
+                  <p className="text-sm mb-1 line-clamp-2">{reel.caption}</p>
+                )}
+
+                {reel.hashtags?.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {reel.hashtags.map((tag, idx) => (
+                      <span key={idx} className="text-xs font-semibold text-blue-300">#{tag}</span>
+                    ))}
+                  </div>
+                )}
+
+                {reel.location && (
+                  <p className="text-xs flex items-center gap-1 opacity-80">
+                    <MapPin size={12} /> {reel.location}
+                  </p>
+                )}
+
+                <p className="text-xs flex items-center gap-1 opacity-60 mt-1">
+                  <Eye size={12} /> {reel.viewsCount || 0} views
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Upload Modal */}
+      {showUpload && (
+        <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold text-gray-800 dark:text-white">নতুন রিল আপলোড</h2>
+              <button
+                onClick={() => setShowUpload(false)}
+                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Video Upload */}
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ভিডিও *</label>
+                <div className="mt-1 relative h-48 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center">
+                  {uploadData.video ? (
+                    <>
+                      <video src={uploadData.video} className="w-full h-full object-cover" controls />
+                      <button
+                        onClick={() => setUploadData(prev => ({ ...prev, video: null }))}
+                        className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full"
+                      >
+                        <X size={16} />
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-center text-gray-400">
+                      {uploading ? (
+                        <>
+                          <Loader2 className="animate-spin mx-auto mb-2" size={32} />
+                          <p className="text-sm">{uploadProgress}% আপলোড হচ্ছে...</p>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={32} className="mx-auto mb-2" />
+                          <p className="text-sm">ভিডিও সিলেক্ট করুন</p>
+                          <p className="text-xs mt-1">সর্বোচ্চ ১০০ MB</p>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {!uploading && !uploadData.video && (
+                    <input
+                      type="file"
+                      accept="video/*"
+                      onChange={handleVideoUpload}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Caption */}
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ক্যাপশন</label>
+                <textarea
+                  value={uploadData.caption}
+                  onChange={(e) => setUploadData(prev => ({ ...prev, caption: e.target.value }))}
+                  rows={3}
+                  placeholder="আপনার ভিডিওর বর্ণনা লিখুন..."
+                  className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white resize-none"
+                />
+              </div>
+
+              {/* Hashtags */}
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">হ্যাশট্যাগ (কমা দিয়ে আলাদা করুন)</label>
+                <input
+                  type="text"
+                  value={uploadData.hashtags}
+                  onChange={(e) => setUploadData(prev => ({ ...prev, hashtags: e.target.value }))}
+                  placeholder="Sajek, Travel, Bangladesh"
+                  className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white"
+                />
+              </div>
+
+              {/* Location */}
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">লোকেশন</label>
+                <input
+                  type="text"
+                  value={uploadData.location}
+                  onChange={(e) => setUploadData(prev => ({ ...prev, location: e.target.value }))}
+                  placeholder="Sajek Valley, Rangamati"
+                  className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-brand-green dark:text-white"
+                />
+              </div>
+
+              {/* Publish Button */}
+              <button
+                onClick={handlePublishReel}
+                disabled={uploading || !uploadData.video}
+                className="w-full bg-brand-green text-white py-3 rounded-xl font-bold hover:bg-green-700 transition disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {uploading ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
+                পাবলিশ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Comments Modal */}
+      {showComments && currentReel && (
+        <div className="fixed inset-0 bg-black/80 z-50 flex items-end md:items-center justify-center" onClick={() => setShowComments(false)}>
+          <div className="bg-white dark:bg-gray-900 rounded-t-2xl md:rounded-2xl w-full md:max-w-lg max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            
+            <div className="flex justify-between items-center p-4 border-b dark:border-gray-800">
+              <h3 className="font-bold text-gray-800 dark:text-white">
+                কমেন্ট ({currentReel.commentsCount || 0})
+              </h3>
+              <button onClick={() => setShowComments(false)} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {commentsLoading ? (
+                <div className="flex justify-center py-6">
+                  <Loader2 className="animate-spin text-brand-green" size={24} />
+                </div>
+              ) : comments.length === 0 ? (
+                <p className="text-center text-gray-500 text-sm py-6">কোনো কমেন্ট নেই। প্রথম কমেন্ট করুন!</p>
+              ) : (
+                comments.map(comment => (
+                  <div key={comment.id} className="flex gap-3">
+                    <img
+                      src={comment.authorAvatar || `https://ui-avatars.com/api/?name=${comment.authorName}`}
+                      alt={comment.authorName}
+                      className="w-8 h-8 rounded-full object-cover"
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-sm text-gray-800 dark:text-white">{comment.authorName}</p>
+                        {(comment.authorId === user?.uid || currentReel.creatorId === user?.uid) && (
+                          <button onClick={() => handleDeleteComment(comment.id)} className="text-red-400 hover:text-red-600">
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-sm text-gray-600 dark:text-gray-300">{comment.text}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {user && (
+              <form onSubmit={handleComment} className="p-3 border-t dark:border-gray-800 flex gap-2">
+                <img
+                  src={profile?.avatar || `https://ui-avatars.com/api/?name=${profile?.name}`}
+                  className="w-8 h-8 rounded-full object-cover"
+                  alt=""
+                />
+                <input
+                  type="text"
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="কমেন্ট লিখুন..."
+                  className="flex-1 bg-gray-100 dark:bg-gray-800 rounded-full px-4 py-2 text-sm outline-none dark:text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={!commentText.trim()}
+                  className="bg-brand-green text-white p-2 rounded-full disabled:opacity-50"
+                >
+                  <Send size={16} />
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

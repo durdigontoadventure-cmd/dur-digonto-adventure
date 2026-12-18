@@ -5,7 +5,7 @@ const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
  * Cloudinary তে ফাইল আপলোড করার ফাংশন
  * @param {File} file - আপলোড করার ফাইল
  * @param {Function} onProgress - প্রোগ্রেস ট্র্যাক করার কলব্যাক
- * @param {string} folder - Cloudinary ফোল্ডারের নাম (যেমন: 'dda/profile', 'dda/posts')
+ * @param {string} folder - Cloudinary ফোল্ডারের নাম
  * @param {string} resourceType - 'image', 'video', বা 'auto'
  */
 export async function uploadToCloudinary(file, onProgress, folder = 'dda/general', resourceType = 'image') {
@@ -17,17 +17,17 @@ export async function uploadToCloudinary(file, onProgress, folder = 'dda/general
     throw new Error('No file provided for upload.');
   }
 
+  // ✅ resourceType 'auto' হলে ভিডিও/ইমেজ অটো ডিটেক্ট হবে
   const url = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${resourceType}/upload`;
   const formData = new FormData();
   formData.append('file', file);
   formData.append('upload_preset', UPLOAD_PRESET);
-  formData.append('folder', folder); // ✅ ডাইনামিক ফোল্ডার
+  formData.append('folder', folder);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
 
-    // ✅ প্রোগ্রেস ট্র্যাকিং
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         const percent = Math.round((e.loaded / e.total) * 100);
@@ -39,8 +39,6 @@ export async function uploadToCloudinary(file, onProgress, folder = 'dda/general
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           const data = JSON.parse(xhr.responseText);
-          
-          // ✅ secure_url না পেলে url ফলব্যাক
           const finalUrl = data.secure_url || data.url;
           if (!finalUrl) throw new Error('No URL returned from Cloudinary');
 
@@ -83,16 +81,15 @@ export async function uploadMultipleFiles(files, onProgress, folder = 'dda/posts
     const isVideo = file.type.startsWith('video/');
     const resourceType = isVideo ? 'video' : 'image';
 
-    // ✅ সঠিক ফোল্ডার ও রিসোর্স টাইপ পাস করা হচ্ছে
     const result = await uploadToCloudinary(
-      file, 
+      file,
       (p) => {
         if (onProgress) {
           const overall = Math.round((i * 100 + p) / total);
           onProgress(overall, i, total);
         }
-      }, 
-      folder, 
+      },
+      folder,
       resourceType
     );
     results.push(result);

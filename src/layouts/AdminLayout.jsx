@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { 
-  Home, Users, Hotel, Calendar, FileText, Settings, 
-  LogOut, ShieldCheck, MapPin, Menu, X, Globe, UserCircle
+  Home, Building2, Calendar, FileText, Settings, 
+  LogOut, ShieldCheck, MapPin, Menu, X, Globe, UserCircle,
+  Database
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -23,22 +24,23 @@ export default function AdminLayout() {
     }
   };
 
-  // ✅ সাইডবার মেনু আইটেম
+  // ✅ সাইডবার মেনু আইটেম (Users বাদ, Hotel সহ)
   const menuItems = [
     { name: 'Dashboard', path: '/admin', icon: Home },
-    { name: 'Users', path: '/admin/users', icon: Users },
     { name: 'Destinations', path: '/admin/destinations', icon: MapPin },
-    { name: 'Hotels', path: '/admin/hotels', icon: Hotel },
+    { name: 'Hotels', path: '/admin/hotels', icon: Building2 },
     { name: 'Events', path: '/admin/events', icon: Calendar },
     { name: 'Blogs', path: '/admin/blogs', icon: FileText },
     { name: 'Reports', path: '/admin/reports', icon: Globe },
+    { name: 'Verify Users', path: '/admin/verify', icon: ShieldCheck },
+    { name: 'Data Manager', path: '/admin/data', icon: Database },
+    { name: 'Control Center', path: '/admin/control', icon: Settings },
     { name: 'Settings', path: '/admin/settings', icon: Settings },
   ];
 
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-gray-950 overflow-hidden">
       
-      {/* ✅ মোবাইল সাইডবার ওভারলে */}
       {isSidebarOpen && (
         <div 
           className="fixed inset-0 bg-black/50 z-40 lg:hidden"
@@ -46,12 +48,10 @@ export default function AdminLayout() {
         ></div>
       )}
 
-      {/* ✅ সাইডবার */}
       <aside className={`
         fixed lg:static inset-y-0 left-0 z-50 w-64 bg-brand-navy text-white flex flex-col transition-transform duration-300
         ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
-        {/* লোগো সেকশন */}
         <div className="p-6 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-3">
             <ShieldCheck size={28} className="text-brand-green" />
@@ -65,7 +65,6 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        {/* মেনু আইটেম */}
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           <p className="text-xs font-semibold text-gray-400 mb-2 px-4 uppercase tracking-wider">Main Menu</p>
           {menuItems.map((item) => {
@@ -86,7 +85,7 @@ export default function AdminLayout() {
             );
           })}
 
-          {/* ✅ ইউজার এরিয়া - Switch to User View */}
+          {/* ✅ User Area */}
           <div className="pt-4 mt-4 border-t border-white/10">
             <p className="text-xs font-semibold text-gray-400 mb-2 px-4 uppercase tracking-wider">User Area</p>
             <Link
@@ -99,7 +98,6 @@ export default function AdminLayout() {
           </div>
         </nav>
 
-        {/* লগআউট বাটন */}
         <div className="p-4 border-t border-white/10">
           <button 
             onClick={handleLogout} 
@@ -110,19 +108,15 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* ✅ মেইন কন্টেন্ট এরিয়া */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        
-        {/* মোবাইল হেডার */}
         <header className="lg:hidden bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 p-4 flex items-center justify-between">
           <button onClick={() => setIsSidebarOpen(true)} className="text-gray-600 dark:text-gray-300">
             <Menu size={24} />
           </button>
           <span className="font-bold text-gray-800 dark:text-white">Admin Panel</span>
-          <div className="w-6"></div> {/* স্পেসারের জন্য */}
+          <div className="w-6"></div>
         </header>
 
-        {/* পেজ কন্টেন্ট */}
         <main className="flex-1 overflow-y-auto">
           <Outlet />
         </main>

@@ -8,6 +8,7 @@ import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import PostCard from '../components/PostCard';
 import TravelStatsAndVisited from '../components/TravelStatsAndVisited'; 
+import VerificationRequestModal from '../components/VerificationRequestModal'; // ✅ নতুন ইমপোর্ট
 import { formatDate } from '../lib/dateUtils';
 import { 
   MapPin, Link as LinkIcon, Calendar, Loader2, 
@@ -38,11 +39,14 @@ export default function Profile() {
   const [modalUsers, setModalUsers] = useState([]);
   const [modalLoading, setModalLoading] = useState(false);
 
+  // ✅ নতুন: Verification Modal স্টেট
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
+
   const [lastDoc, setLastDoc] = useState(null);
   const lastDocRef = useRef(null);
   const observerTarget = useRef(null);
 
-  // ✅ ১. প্রোফাইল লোড (Race Condition Fix)
+  // ✅ ১. প্রোফাইল লোড
   useEffect(() => {
     let cancelled = false;
     let unsubProfile;
@@ -92,7 +96,7 @@ export default function Profile() {
     return () => { cancelled = true; if (unsubProfile) unsubProfile(); };
   }, [username]);
 
-  // ✅ ২. পোস্ট লোড (Pagination)
+  // ✅ ২. পোস্ট লোড
   useEffect(() => {
     if (!profile?.uid) return;
 
@@ -114,7 +118,7 @@ export default function Profile() {
     return unsub;
   }, [profile?.uid]);
 
-  // ✅ ৩. ফ্রেন্ড স্ট্যাটাস চেক (Incoming + Outgoing)
+  // ✅ ৩. ফ্রেন্ড স্ট্যাটাস চেক
   useEffect(() => {
     if (!user || !profile || user.uid === profile.uid) return;
 
@@ -192,7 +196,7 @@ export default function Profile() {
     return () => { if (observerTarget.current) observer.unobserve(observerTarget.current); };
   }, [hasMore, loading, loadingMore]);
 
-  // ✅ Message Handler (Conversation Integration)
+  // ✅ Message Handler
   const handleMessage = async () => {
     if (!user || !profile) return;
     try {
@@ -320,7 +324,6 @@ export default function Profile() {
       
       batch.update(doc(db, 'friendRequests', incomingRequest), { status: 'accepted' });
       
-      // একটি প্রপার arrayUnion ব্যবহার করা উচিত, তবে এখানে increment ব্যবহার করা হলো সিম্পলিসিটির জন্য
       batch.update(doc(db, 'users', user.uid), {
         friends: increment(1)
       });
@@ -333,19 +336,6 @@ export default function Profile() {
       toast.success('ফ্রেন্ড রিকোয়েস্ট গ্রহণ করা হয়েছে!');
     } catch (error) {
       toast.error('সমস্যা হয়েছে');
-    }
-  };
-
-  // ✅ Verification Request
-  const requestVerification = async () => {
-    if (!user || profile.id !== user.uid) return;
-    try {
-      await updateDoc(doc(db, 'users', profile.id), {
-        verificationStatus: 'pending'
-      });
-      toast.success('ভেরিফিকেশন রিকোয়েস্ট পাঠানো হয়েছে!');
-    } catch (error) {
-      toast.error('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!');
     }
   };
 
@@ -405,7 +395,10 @@ export default function Profile() {
                     <Share2 size={18} />
                   </button>
                   {!profile.verified && profile.verificationStatus !== 'pending' && (
-                    <button onClick={requestVerification} className="bg-blue-600 text-white text-sm py-2.5 px-4 rounded-xl font-semibold hover:bg-blue-700 transition shadow-sm flex items-center gap-1.5">
+                    <button 
+                      onClick={() => setShowVerificationModal(true)} // ✅ মডাল খুলবে
+                      className="bg-blue-600 text-white text-sm py-2.5 px-4 rounded-xl font-semibold hover:bg-blue-700 transition shadow-sm flex items-center gap-1.5"
+                    >
                       <ShieldCheck size={16} /> Get Verified
                     </button>
                   )}
@@ -603,6 +596,11 @@ export default function Profile() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ✅ Verification Request Modal */}
+      {showVerificationModal && (
+        <VerificationRequestModal onClose={() => setShowVerificationModal(false)} />
       )}
     </div>
   );

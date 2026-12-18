@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   collection, query, where, onSnapshot, limit, 
-  getDocs, startAfter, orderBy, deleteDoc, doc 
+  getDocs, startAfter, deleteDoc, doc 
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
@@ -16,7 +16,7 @@ import BlogComposer from '../components/BlogComposer';
 import SkeletonCard from '../components/SkeletonCard';
 import toast from 'react-hot-toast';
 
-const PAGE_SIZE = 9; // একবারে ৯টি পোস্ট লোড হবে
+const PAGE_SIZE = 9;
 
 export default function Blog() {
   const { user } = useAuth();
@@ -27,45 +27,49 @@ export default function Blog() {
   const [error, setError] = useState(null);
   const [showComposer, setShowComposer] = useState(false);
   
-  // Search & Filter State
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
   const [sortBy, setSortBy] = useState('latest');
   const [viewMode, setViewMode] = useState('grid');
 
-  // Pagination State
   const [lastDoc, setLastDoc] = useState(null);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // ✅ Search Debounce (টাইপ করার সময় বারবার সার্চ হবে না)
+  // ✅ Search Debounce
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 500);
     return () => clearTimeout(timer);
   }, [search]);
 
-  // ✅ Data Fetch Function
+  // ✅ Data Fetch (ইনডেক্স এরর এড়াতে orderBy বাদ দেওয়া হয়েছে)
   const fetchBlogs = async (isLoadMore = false) => {
     try {
       if (isLoadMore) setLoadingMore(true);
       else setLoading(true);
 
+      // ✅ শুধু where ব্যবহার করা হচ্ছে, orderBy বাদ দেওয়া হলো
       let q = query(
         collection(db, 'blogs'),
         where('status', '==', 'published'),
-        orderBy('createdAt', 'desc'),
         limit(PAGE_SIZE)
       );
 
-      // Pagination Logic
       if (isLoadMore && lastDoc) {
         q = query(q, startAfter(lastDoc));
       }
 
       const snap = await getDocs(q);
-      const newBlogs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      
+      let newBlogs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+      // ✅ ক্লায়েন্ট সাইডে createdAt দিয়ে সর্ট করা হচ্ছে
+      newBlogs.sort((a, b) => {
+        const dateA = a.createdAt?.toMillis?.() || 0;
+        const dateB = b.createdAt?.toMillis?.() || 0;
+        return dateB - dateA;
+      });
+
       if (isLoadMore) {
         setBlogs(prev => [...prev, ...newBlogs]);
       } else {
@@ -77,21 +81,19 @@ export default function Blog() {
       setError(null);
     } catch (err) {
       console.error(err);
-      setError(err.message || 'ডাটা লোড করতে সমস্যা হয়েছে। ইন্টারনেট চেক করুন।');
+      setError(err.message || 'ডাটা লোড করতে সমস্যা হয়েছে।');
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
   };
 
-  // Initial Load
   useEffect(() => {
     fetchBlogs(false);
   }, []);
 
-  // ✅ Delete Blog Function
   const handleDelete = async (e, blogId) => {
-    e.preventDefault(); // Link-এ ক্লিক হওয়া আটকাতে
+    e.preventDefault();
     if (!window.confirm('আপনি কি এই পোস্টটি ডিলিট করতে চান?')) return;
     
     try {
@@ -103,16 +105,15 @@ export default function Blog() {
     }
   };
 
-  // ✅ Search & Filter Logic (Author Name এবং Tags সহ)
   let filtered = blogs.filter(b => {
     const s = debouncedSearch.toLowerCase();
     const matchSearch = 
       b.title?.toLowerCase().includes(s) ||
       b.content?.toLowerCase().includes(s) ||
       b.district?.toLowerCase().includes(s) ||
-      b.authorName?.toLowerCase().includes(s) || // ✅ Author search
-      b.category?.toLowerCase().includes(s) ||   // ✅ Category search
-      (Array.isArray(b.tags) && b.tags.some(t => t.toLowerCase().includes(s))); // ✅ Array check
+      b.authorName?.toLowerCase().includes(s) ||
+      b.category?.toLowerCase().includes(s) ||
+      (Array.isArray(b.tags) && b.tags.some(t => t.toLowerCase().includes(s)));
 
     const matchCat = activeCategory === 'all' || b.category === activeCategory;
     return matchSearch && matchCat;
@@ -122,7 +123,6 @@ export default function Blog() {
     filtered.sort((a, b) => (b.views || 0) - (a.views || 0));
   }
 
-  // ✅ Featured Logic (List View তে Featured পোস্ট আলাদা হবে না)
   const featured = (activeCategory === 'all' && !debouncedSearch && viewMode === 'grid') 
     ? filtered.find(b => b.featured) || filtered[0] 
     : null;
@@ -134,7 +134,6 @@ export default function Blog() {
     return true;
   });
 
-  // ✅ Trending Tags Filter (লিংক বাদ দেওয়া)
   const allTags = [...new Set(blogs.flatMap(b => b.tags || []))]
     .filter(tag => tag && !tag.startsWith('http') && tag.length < 20)
     .slice(0, 8);
@@ -215,7 +214,7 @@ export default function Blog() {
         </div>
       )}
 
-      {/* ✅ Error State with Retry Button */}
+      {/* Error State */}
       {error && !loading ? (
         <div className="card p-10 text-center flex flex-col items-center justify-center">
           <AlertCircle size={48} className="text-red-500 mb-4" />
@@ -231,7 +230,6 @@ export default function Blog() {
         </div>
       ) : (
         <>
-          {/* Featured Blog */}
           {featured && (
             <div className="relative group">
               <Link to={`/blog/${featured.id}`} className="card overflow-hidden grid md:grid-cols-2 hover:shadow-lg transition animate-fade-in">
@@ -255,7 +253,6 @@ export default function Blog() {
             </div>
           )}
 
-          {/* Blog Grid/List */}
           {displayBlogs.length > 0 ? (
             <div className={viewMode === 'grid' ? "grid sm:grid-cols-2 lg:grid-cols-3 gap-4" : "space-y-4"}>
               {displayBlogs.map((blog) => (
@@ -283,7 +280,6 @@ export default function Blog() {
                     </div>
                   </Link>
 
-                  {/* ✅ Owner Actions (Edit/Delete) */}
                   {user && (user.uid === blog.authorId) && (
                     <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">
                       <button 
@@ -317,7 +313,6 @@ export default function Blog() {
             </div>
           )}
 
-          {/* ✅ Load More Button (Pagination) */}
           {hasMore && !debouncedSearch && activeCategory === 'all' && (
             <div className="flex justify-center mt-6">
               <button 
@@ -333,7 +328,6 @@ export default function Blog() {
         </>
       )}
 
-      {/* Modal */}
       {showComposer && <BlogComposer onClose={() => { setShowComposer(false); fetchBlogs(false); }} />}
     </div>
   );
