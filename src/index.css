@@ -1,13 +1,16 @@
 /* Tailwind v4 - সবার আগে থাকতে হবে */
 @import "tailwindcss";
 
+/* ✅ Tailwind v4-এ dark mode ভ্যারিয়েন্ট কনফিগারেশন */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Leaflet CSS */
 @import 'leaflet/dist/leaflet.css';
 
 /* Google Fonts - বাংলা + English */
 @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
 
-/* ✅ Tailwind v4 Custom Theme (আপনার tailwind.config.js থেকে নেওয়া) */
+/* ✅ Tailwind v4 Custom Theme */
 @theme {
   --color-brand-green: #16a34a;
   --color-brand-navy: #0f172a;
