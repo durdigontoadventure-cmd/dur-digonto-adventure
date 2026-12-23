@@ -1,13 +1,26 @@
-/* Leaflet CSS - সবার আগে থাকতে হবে */
+/* Tailwind v4 - সবার আগে থাকতে হবে */
+@import "tailwindcss";
+
+/* Leaflet CSS */
 @import 'leaflet/dist/leaflet.css';
 
 /* Google Fonts - বাংলা + English */
 @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
 
-/* Tailwind directives */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* ✅ Tailwind v4 Custom Theme (আপনার tailwind.config.js থেকে নেওয়া) */
+@theme {
+  --color-brand-green: #16a34a;
+  --color-brand-navy: #0f172a;
+  --color-brand-charcoal: #1F2937;
+  --color-brand-orange: #f97316;
+  --color-brand-cloud: #F5F7FA;
+  --color-brand-stone: #64748b;
+  --color-brand-blue: #3b82f6;
+  
+  --shadow-soft: 0 2px 15px -3px rgba(0, 0, 0, 0.07), 0 10px 20px -2px rgba(0, 0, 0, 0.04);
+  
+  --font-sans: 'Hind Siliguri', 'Inter', system-ui, sans-serif;
+}
 
 /* Global Reset */
 * { box-sizing: border-box; }
@@ -18,27 +31,25 @@ html, body, #root {
   padding: 0;
 }
 
-/* ✅ মোডাল ওপেন হলে বডি স্ক্রল বন্ধ থাকবে, কিন্তু HTML স্ক্রল হবে */
 body {
   font-family: 'Hind Siliguri', 'Inter', system-ui, sans-serif;
-  background: #F5F7FA; /* Cloud Gray */
-  color: #1F2937;      /* Charcoal Black */
+  background: #F5F7FA;
+  color: #1F2937;
   -webkit-font-smoothing: antialiased;
   scroll-behavior: smooth;
-  overflow-x: hidden; /* ডান-বাম স্ক্রল বন্ধ */
+  overflow-x: hidden;
 }
 
-/* ✅ মোডাল ওপেন হলে বডি স্ক্রল বন্ধ করার ক্লাস (আমরা React এ কন্ট্রোল করব) */
 body.modal-open {
   overflow: hidden;
 }
 
 .dark body {
-  background: #0f172a; /* Mountain Navy */
+  background: #0f172a;
   color: #f8fafc;
 }
 
-/* ✅ Browser Autofill Fix (হলুদ রঙ দূর করার জন্য) */
+/* Browser Autofill Fix */
 input:-webkit-autofill,
 input:-webkit-autofill:hover, 
 input:-webkit-autofill:focus, 
@@ -75,13 +86,12 @@ input:-webkit-autofill:active{
   padding: 12px;
 }
 
-/* Custom Scrollbar (ডেস্কটপের জন্য) */
+/* Custom Scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 .dark ::-webkit-scrollbar-thumb { background: #334155; }
 
-/* ✅ Hide Scrollbar Utility (মোবাইলের ক্যাটাগরি স্ক্রলের জন্য) */
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -90,7 +100,6 @@ input:-webkit-autofill:active{
   scrollbar-width: none;
 }
 
-/* Custom Scrollbar for Modals */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
 }
@@ -128,7 +137,6 @@ input:-webkit-autofill:active{
 /* ✅ UI/UX Animations                       */
 /* ========================================= */
 
-/* Skeleton Loader Animation */
 @keyframes shimmer {
   0% { background-position: -1000px 0; }
   100% { background-position: 1000px 0; }
@@ -146,7 +154,6 @@ input:-webkit-autofill:active{
   background-size: 1000px 100%;
 }
 
-/* Fade In Animation */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -156,7 +163,6 @@ input:-webkit-autofill:active{
   animation: fadeIn 0.4s ease-out;
 }
 
-/* Scale In Animation (Modals/Popups) */
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.95); }
   to { opacity: 1; transform: scale(1); }
@@ -166,7 +172,6 @@ input:-webkit-autofill:active{
   animation: scaleIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
-/* Slide Up Animation (Bottom Sheets) */
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(100%); }
   to { opacity: 1; transform: translateY(0); }
@@ -176,7 +181,6 @@ input:-webkit-autofill:active{
   animation: slideUp 0.3s ease-out;
 }
 
-/* Image Blur Loading */
 .img-blur {
   filter: blur(10px);
   transition: filter 0.3s;
@@ -186,7 +190,6 @@ input:-webkit-autofill:active{
   filter: blur(0);
 }
 
-/* Heart Beat Animation (Like Button) */
 @keyframes heartBeat {
   0%, 100% { transform: scale(1); }
   25% { transform: scale(1.3); }
@@ -198,7 +201,6 @@ input:-webkit-autofill:active{
   animation: heartBeat 0.5s ease-in-out;
 }
 
-/* Wiggle Animation (Notification Bell) */
 @keyframes wiggle {
   0%, 100% { transform: rotate(0); }
   25% { transform: rotate(10deg); }
@@ -209,12 +211,10 @@ input:-webkit-autofill:active{
   animation: wiggle 0.4s ease-in-out;
 }
 
-/* Page Transition (Smooth load for every page) */
 .page-transition {
   animation: fadeIn 0.3s ease-in-out;
 }
 
-/* Utility to hide elements visually but keep them accessible */
 .sr-only {
   position: absolute;
   width: 1px;

@@ -23,7 +23,7 @@ export default function Reels() {
   const [reels, setReels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false); // ✅ সাউন্ডসহ চালু
   const [showComments, setShowComments] = useState(false);
   const [comments, setComments] = useState([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -41,49 +41,97 @@ export default function Reels() {
   const containerRef = useRef(null);
   const videoRefs = useRef({});
 
-  // ✅ রিলস লোড
+  // ✅ রিলস ও পোস্ট ভিডিও লোড (ক্লায়েন্ট সাইডে সর্ট)
   useEffect(() => {
     setLoading(true);
-    const q = query(collection(db, 'reels'), orderBy('createdAt', 'desc'), limit(50));
+    let reelsData = [];
+    let postsData = [];
 
-    const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setReels(data);
+    const updateReels = () => {
+      const combined = [...reelsData, ...postsData].sort((a, b) => {
+        const aTime = a.createdAt?.toMillis?.() || 0;
+        const bTime = b.createdAt?.toMillis?.() || 0;
+        return bTime - aTime;
+      });
+      setReels(combined);
       setLoading(false);
-    }, (err) => {
-      console.error(err);
-      setLoading(false);
-    });
+    };
 
-    return () => unsub();
+    // reels কালেকশন থেকে লোড
+    const unsubReels = onSnapshot(
+      query(collection(db, 'reels'), limit(30)),
+      (snap) => {
+        reelsData = snap.docs.map(d => ({ id: d.id, ...d.data(), source: 'reels' }));
+        updateReels();
+      },
+      (err) => {
+        console.error("Error loading reels:", err);
+        updateReels();
+      }
+    );
+
+    // posts কালেকশন থেকে ভিডিও লোড
+    const unsubPosts = onSnapshot(
+      query(collection(db, 'posts'), limit(50)),
+      (snap) => {
+        postsData = snap.docs
+          .map(d => ({ id: d.id, ...d.data(), source: 'posts' }))
+          .filter(p => {
+            const hasVideoUrl = p.videoUrl || p.mediaUrl;
+            const isVideoType = p.mediaType === 'video' || p.type === 'video';
+            const hasMediaArray = Array.isArray(p.media) && p.media.some(m =>
+              typeof m === 'string' && (m.includes('.mp4') || m.includes('.mov') || m.includes('video'))
+            );
+            const hasImageUrlVideo = p.imageUrl && (p.imageUrl.includes('.mp4') || p.imageUrl.includes('video'));
+
+            return hasVideoUrl || isVideoType || hasMediaArray || hasImageUrlVideo;
+          });
+        updateReels();
+      },
+      (err) => {
+        console.error("Error loading posts:", err);
+        updateReels();
+      }
+    );
+
+    return () => { unsubReels(); unsubPosts(); };
   }, []);
 
-  // ✅ ভিডিও অটো প্লে
+  // ✅ ভিডিও অটো প্লে (সাউন্ড হ্যান্ডলিংসহ)
   useEffect(() => {
     if (reels.length === 0) return;
 
     Object.values(videoRefs.current).forEach((video, idx) => {
       if (!video) return;
       if (idx === activeIndex) {
-        video.play().catch(() => {});
+        video.muted = muted;
+        video.play().catch((err) => {
+          // ব্রাউজার অটোপ্লে ব্লক করলে মিউট করে চালানোর চেষ্টা
+          if (err.name === 'NotAllowedError') {
+            video.muted = true;
+            setMuted(true);
+            video.play().catch(() => {});
+          }
+        });
       } else {
         video.pause();
         video.currentTime = 0;
       }
     });
+  }, [activeIndex, reels, muted]);
 
-    // ভিউ কাউন্ট বাড়ানো
-    const currentReel = reels[activeIndex];
-    if (currentReel && user) {
-      const viewKey = `viewed_reel_${currentReel.id}`;
-      if (!sessionStorage.getItem(viewKey)) {
-        updateDoc(doc(db, 'reels', currentReel.id), {
-          viewsCount: increment(1),
-        }).catch(() => {});
-        sessionStorage.setItem(viewKey, 'true');
-      }
+  // ✅ ভিডিওতে ক্লিক করলে প্লে/পজ এবং আনমিউট
+  const handleVideoClick = (index) => {
+    const v = videoRefs.current[index];
+    if (!v) return;
+    if (v.paused) {
+      v.muted = false;
+      setMuted(false);
+      v.play();
+    } else {
+      v.pause();
     }
-  }, [activeIndex, reels, user]);
+  };
 
   // ✅ Swipe Up/Down
   const handleScroll = (e) => {
@@ -101,7 +149,7 @@ export default function Reels() {
     if (!user) return toast.error('লগইন করুন');
     const isLiked = reel.likes?.includes(user.uid);
     try {
-      await updateDoc(doc(db, 'reels', reel.id), {
+      await updateDoc(doc(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id), {
         likes: isLiked ? arrayRemove(user.uid) : arrayUnion(user.uid),
         likesCount: increment(isLiked ? -1 : 1),
       });
@@ -156,7 +204,7 @@ export default function Reels() {
     setShowComments(true);
     setCommentsLoading(true);
     try {
-      const q = query(collection(db, 'reels', reel.id, 'comments'), orderBy('createdAt', 'desc'));
+      const q = query(collection(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id, 'comments'), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       setComments(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (err) {
@@ -174,7 +222,7 @@ export default function Reels() {
     if (!reel) return;
 
     try {
-      await addDoc(collection(db, 'reels', reel.id, 'comments'), {
+      await addDoc(collection(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id, 'comments'), {
         reelId: reel.id,
         authorId: user.uid,
         authorName: profile?.name || 'User',
@@ -182,7 +230,7 @@ export default function Reels() {
         text: commentText.trim(),
         createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'reels', reel.id), {
+      await updateDoc(doc(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id), {
         commentsCount: increment(1),
       });
       setCommentText('');
@@ -198,8 +246,8 @@ export default function Reels() {
     const reel = reels[activeIndex];
     if (!reel || !window.confirm('কমেন্ট ডিলিট করতে চান?')) return;
     try {
-      await deleteDoc(doc(db, 'reels', reel.id, 'comments', commentId));
-      await updateDoc(doc(db, 'reels', reel.id), {
+      await deleteDoc(doc(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id, 'comments', commentId));
+      await updateDoc(doc(db, reel.source === 'reels' ? 'reels' : 'posts', reel.id), {
         commentsCount: increment(-1),
       });
       openComments(reel);
@@ -275,17 +323,6 @@ export default function Reels() {
     }
   };
 
-  // ✅ রিল ডিলিট
-  const handleDeleteReel = async (reelId) => {
-    if (!window.confirm('রিলটি ডিলিট করতে চান?')) return;
-    try {
-      await deleteDoc(doc(db, 'reels', reelId));
-      toast.success('রিল ডিলিট হয়েছে');
-    } catch (err) {
-      toast.error('ডিলিট করতে সমস্যা হয়েছে');
-    }
-  };
-
   const currentReel = reels[activeIndex];
   const isFollowing = (creatorId) => profile?.friends?.includes(creatorId);
 
@@ -316,7 +353,6 @@ export default function Reels() {
   return (
     <div className="min-h-screen bg-black relative">
 
-      {/* Upload Button (Desktop) */}
       <button
         onClick={() => setShowUpload(true)}
         className="fixed top-20 right-4 z-40 bg-brand-green text-white p-3 rounded-full shadow-lg hover:scale-105 transition hidden md:flex items-center justify-center"
@@ -325,7 +361,6 @@ export default function Reels() {
         <Plus size={24} />
       </button>
 
-      {/* Reels Feed */}
       <div
         ref={containerRef}
         onScroll={handleScroll}
@@ -334,32 +369,28 @@ export default function Reels() {
         {reels.map((reel, index) => {
           const isLiked = reel.likes?.includes(user?.uid);
           const isSaved = profile?.savedReels?.includes(reel.id);
-          const creatorFollowing = isFollowing(reel.creatorId);
-          const isOwnReel = reel.creatorId === user?.uid;
+          const creatorFollowing = isFollowing(reel.creatorId || reel.authorId);
+          const isOwnReel = (reel.creatorId || reel.authorId) === user?.uid;
+          const videoUrl = reel.videoUrl || reel.mediaUrl || reel.media?.[0] || reel.imageUrl;
+          const creatorName = reel.creatorName || reel.authorName || 'User';
+          const creatorAvatar = reel.creatorAvatar || reel.authorAvatar || '';
+          const creatorUsername = reel.creatorUsername || reel.authorUsername || '';
 
           return (
             <div
-              key={reel.id}
+              key={`${reel.source}-${reel.id}`}
               className="relative h-screen w-full snap-start flex items-center justify-center bg-black"
             >
-              {/* Video */}
               <video
                 ref={(el) => (videoRefs.current[index] = el)}
-                src={reel.videoUrl}
+                src={videoUrl}
                 className="w-full h-full object-contain"
                 loop
                 muted={muted}
                 playsInline
-                onClick={() => {
-                  const v = videoRefs.current[index];
-                  if (v) {
-                    if (v.paused) v.play();
-                    else v.pause();
-                  }
-                }}
+                onClick={() => handleVideoClick(index)}
               />
 
-              {/* Top Overlay - Mute/Unmute */}
               <div className="absolute top-4 right-4 z-20 flex gap-2">
                 <button
                   onClick={() => setMuted(!muted)}
@@ -369,23 +400,20 @@ export default function Reels() {
                 </button>
               </div>
 
-              {/* Bottom Overlay - Info & Actions */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
 
-              {/* Right Side Actions */}
               <div className="absolute bottom-20 right-4 z-20 flex flex-col items-center gap-5">
-                {/* Creator Avatar + Follow */}
                 <div className="relative">
-                  <Link to={`/profile/${reel.creatorId}`}>
+                  <Link to={`/profile/${reel.creatorId || reel.authorId}`}>
                     <img
-                      src={reel.creatorAvatar || `https://ui-avatars.com/api/?name=${reel.creatorName}`}
-                      alt={reel.creatorName}
+                      src={creatorAvatar || `https://ui-avatars.com/api/?name=${creatorName}`}
+                      alt={creatorName}
                       className="w-12 h-12 rounded-full object-cover border-2 border-white"
                     />
                   </Link>
                   {!isOwnReel && (
                     <button
-                      onClick={() => handleFollow(reel.creatorId)}
+                      onClick={() => handleFollow(reel.creatorId || reel.authorId)}
                       className={`absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full flex items-center justify-center text-white text-xs ${
                         creatorFollowing ? 'bg-gray-600' : 'bg-brand-green'
                       }`}
@@ -395,7 +423,6 @@ export default function Reels() {
                   )}
                 </div>
 
-                {/* Like */}
                 <button
                   onClick={() => handleLike(reel)}
                   className="flex flex-col items-center gap-1 text-white"
@@ -406,7 +433,6 @@ export default function Reels() {
                   <span className="text-xs font-semibold">{reel.likesCount || 0}</span>
                 </button>
 
-                {/* Comment */}
                 <button
                   onClick={() => openComments(reel)}
                   className="flex flex-col items-center gap-1 text-white"
@@ -417,7 +443,6 @@ export default function Reels() {
                   <span className="text-xs font-semibold">{reel.commentsCount || 0}</span>
                 </button>
 
-                {/* Share */}
                 <button
                   onClick={() => handleShare(reel)}
                   className="flex flex-col items-center gap-1 text-white"
@@ -428,7 +453,6 @@ export default function Reels() {
                   <span className="text-xs font-semibold">Share</span>
                 </button>
 
-                {/* Save */}
                 <button
                   onClick={() => handleSave(reel)}
                   className="flex flex-col items-center gap-1 text-white"
@@ -438,31 +462,18 @@ export default function Reels() {
                   </div>
                   <span className="text-xs font-semibold">Save</span>
                 </button>
-
-                {/* Delete (own reel) */}
-                {isOwnReel && (
-                  <button
-                    onClick={() => handleDeleteReel(reel.id)}
-                    className="flex flex-col items-center gap-1 text-red-400"
-                  >
-                    <div className="p-2 rounded-full bg-black/50 backdrop-blur-md">
-                      <Trash2 size={22} />
-                    </div>
-                  </button>
-                )}
               </div>
 
-              {/* Bottom Left Info */}
               <div className="absolute bottom-6 left-4 right-20 z-20 text-white">
-                <Link to={`/profile/${reel.creatorId}`} className="flex items-center gap-2 mb-2">
+                <Link to={`/profile/${reel.creatorId || reel.authorId}`} className="flex items-center gap-2 mb-2">
                   <img
-                    src={reel.creatorAvatar || `https://ui-avatars.com/api/?name=${reel.creatorName}`}
-                    alt={reel.creatorName}
+                    src={creatorAvatar || `https://ui-avatars.com/api/?name=${creatorName}`}
+                    alt={creatorName}
                     className="w-10 h-10 rounded-full object-cover border-2 border-white"
                   />
                   <div>
-                    <p className="font-bold text-sm">{reel.creatorName}</p>
-                    <p className="text-xs opacity-80">@{reel.creatorUsername || 'user'}</p>
+                    <p className="font-bold text-sm">{creatorName}</p>
+                    <p className="text-xs opacity-80">@{creatorUsername || 'user'}</p>
                   </div>
                 </Link>
 
@@ -508,7 +519,6 @@ export default function Reels() {
             </div>
 
             <div className="space-y-4">
-              {/* Video Upload */}
               <div>
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ভিডিও *</label>
                 <div className="mt-1 relative h-48 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center">
@@ -549,7 +559,6 @@ export default function Reels() {
                 </div>
               </div>
 
-              {/* Caption */}
               <div>
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ক্যাপশন</label>
                 <textarea
@@ -561,7 +570,6 @@ export default function Reels() {
                 />
               </div>
 
-              {/* Hashtags */}
               <div>
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">হ্যাশট্যাগ (কমা দিয়ে আলাদা করুন)</label>
                 <input
@@ -573,7 +581,6 @@ export default function Reels() {
                 />
               </div>
 
-              {/* Location */}
               <div>
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">লোকেশন</label>
                 <input
@@ -585,7 +592,6 @@ export default function Reels() {
                 />
               </div>
 
-              {/* Publish Button */}
               <button
                 onClick={handlePublishReel}
                 disabled={uploading || !uploadData.video}

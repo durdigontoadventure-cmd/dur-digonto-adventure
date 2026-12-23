@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   collection, query, where, onSnapshot, getDocs, doc,
-  updateDoc, arrayUnion, serverTimestamp, setDoc, orderBy, limit
+  updateDoc, arrayUnion, serverTimestamp, setDoc, limit
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
@@ -34,7 +34,7 @@ export default function Messages() {
   const [userSearch, setUserSearch] = useState('');
   const [startingChat, setStartingChat] = useState(null);
 
-  // ✅ কনভারসেশন লোড
+  // ✅ কনভারসেশন লোড (orderBy বাদ দিয়ে, ক্লায়েন্ট সাইডে সর্ট)
   useEffect(() => {
     if (!user) return;
 
@@ -45,12 +45,13 @@ export default function Messages() {
       const q = query(
         collection(db, 'conversations'),
         where('participants', 'array-contains', user.uid),
-        orderBy('lastMessageAt', 'desc'),
         limit(50)
       );
 
       const unsub = onSnapshot(q, (snap) => {
-        const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const data = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.lastMessageAt?.toMillis?.() || 0) - (a.lastMessageAt?.toMillis?.() || 0));
         setConversations(data);
         setLoading(false);
       }, (err) => {
@@ -91,7 +92,6 @@ export default function Messages() {
     setStartingChat(otherUser.id);
 
     try {
-      // আগে থেকে চ্যাট আছে কিনা চেক
       const chatsSnap = await getDocs(
         query(collection(db, 'conversations'), where('participants', 'array-contains', user.uid))
       );
@@ -107,7 +107,6 @@ export default function Messages() {
       if (existingChatId) {
         navigate(`/messages/${existingChatId}`);
       } else {
-        // নতুন কনভারসেশন তৈরি
         const newChatRef = doc(collection(db, 'conversations'));
         await setDoc(newChatRef, {
           participants: [user.uid, otherUser.id],
@@ -244,11 +243,9 @@ export default function Messages() {
       return other.name.toLowerCase().includes(search.toLowerCase());
     })
     .sort((a, b) => {
-      // পিন করা চ্যাট আগে
       const aPinned = a.pinnedBy?.includes(user.uid) ? 1 : 0;
       const bPinned = b.pinnedBy?.includes(user.uid) ? 1 : 0;
       if (aPinned !== bPinned) return bPinned - aPinned;
-      // তারপর সর্বশেষ মেসেজ অনুযায়ী
       const aTime = a.lastMessageAt?.toMillis?.() || 0;
       const bTime = b.lastMessageAt?.toMillis?.() || 0;
       return bTime - aTime;
