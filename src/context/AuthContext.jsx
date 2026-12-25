@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
 
@@ -9,10 +9,11 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  
+  // ✅ useRef দিয়ে unsubscribeProfile সংরক্ষণ
+  const unsubscribeProfileRef = useRef(null);
 
   useEffect(() => {
-    let unsubscribeProfile = null;
-
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
 
@@ -29,7 +30,7 @@ export const AuthProvider = ({ children }) => {
               displayName: currentUser.displayName || 'User',
               photoURL: currentUser.photoURL || '',
               createdAt: new Date(),
-              role: 'user', // ডিফল্ট রোল
+              role: 'user',
               posts: [],
               friends: [],
               tripCount: 0
@@ -40,8 +41,13 @@ export const AuthProvider = ({ children }) => {
           }
         }
 
+        // ✅ আগের লিসেনার থাকলে বন্ধ করুন
+        if (unsubscribeProfileRef.current) {
+          unsubscribeProfileRef.current();
+        }
+
         // ✅ রিয়েল-টাইম প্রোফাইল লিসেনার
-        unsubscribeProfile = onSnapshot(userRef, (docSnap) => {
+        unsubscribeProfileRef.current = onSnapshot(userRef, (docSnap) => {
           if (docSnap.exists()) {
             setProfile({ id: docSnap.id, ...docSnap.data() });
           } else {
@@ -61,12 +67,32 @@ export const AuthProvider = ({ children }) => {
 
     return () => {
       unsubscribeAuth();
-      if (unsubscribeProfile) unsubscribeProfile();
+      if (unsubscribeProfileRef.current) {
+        unsubscribeProfileRef.current();
+      }
     };
   }, []);
 
+  // ✅ Logout ফাংশন
+  const logout = async () => {
+    try {
+      // ✅ প্রোফাইল লিসেনার বন্ধ করুন
+      if (unsubscribeProfileRef.current) {
+        unsubscribeProfileRef.current();
+        unsubscribeProfileRef.current = null;
+      }
+      await signOut(auth);
+      setUser(null);
+      setProfile(null);
+      localStorage.removeItem('dda-theme');
+    } catch (error) {
+      console.error('Logout error:', error);
+      throw error;
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, profile, loading }}>
+    <AuthContext.Provider value={{ user, profile, loading, logout }}>
       {children}
     </AuthContext.Provider>
   );

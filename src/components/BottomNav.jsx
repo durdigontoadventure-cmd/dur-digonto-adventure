@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Search, Map, Briefcase, User } from 'lucide-react';
+import { Home, Search, Map, Briefcase, User, Bookmark } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function BottomNav() {
@@ -10,7 +10,8 @@ export default function BottomNav() {
     { to: '/',          icon: Home,      label: 'Home' },
     { to: '/explore',   icon: Search,    label: 'Explore' },
     { to: '/tracking',  icon: Map,       label: 'Trips', center: true }, // ✅ মাঝখানে বড় বাটন
-    { to: '/journal',   icon: Briefcase, label: 'Bookings' },
+    { to: '/saved',     icon: Bookmark,  label: 'Saved', auth: true },   // ✅ Saved যোগ করা হয়েছে
+    { to: '/journal',   icon: Briefcase, label: 'Bookings', auth: true },
     {
       to: user ? `/profile/${profile?.username || user.uid}` : '/login',
       icon: User,
@@ -18,9 +19,12 @@ export default function BottomNav() {
     },
   ];
 
+  // ✅ লগইন না থাকলে auth-প্রয়োজনীয় আইটেম ফিল্টার করে দেবে
+  const visibleItems = items.filter((item) => !item.auth || user);
+
   return (
     <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 flex justify-around items-center py-2 z-40 pb-safe">
-      {items.map((item, i) => {
+      {visibleItems.map((item, i) => {
         const Icon = item.icon;
         const isActive = item.to && location.pathname === item.to;
 

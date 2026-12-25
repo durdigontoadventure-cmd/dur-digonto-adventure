@@ -11,10 +11,14 @@ import toast from 'react-hot-toast';
 
 export default function MainLayout() {
   const { user, profile, logout } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, dark, toggle } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  // ✅ ThemeContext যেভাবেই এক্সপোর্ট করুক, দুটোই কাজ করবে
+  const isDark = theme ? theme === 'dark' : dark;
+  const handleToggleTheme = toggleTheme || toggle;
 
   const handleLogout = async () => {
     try {
@@ -26,14 +30,14 @@ export default function MainLayout() {
     }
   };
 
-  // ✅ ইউজার সাইডবার মেনু আইটেম (Friend Requests সহ)
+  // ✅ ইউজার সাইডবার মেনু আইটেম (Saved যোগ করা হয়েছে)
   const menuItems = [
     { name: 'Home', path: '/', icon: Home },
     { name: 'Explore', path: '/explore', icon: Compass },
     { name: 'Reels', path: '/reels', icon: Video },
     { name: 'Messages', path: '/messages', icon: MessageCircle },
     { name: 'Groups', path: '/groups', icon: Users },
-    { name: 'Friend Requests', path: '/friend-requests', icon: Users }, // ✅ নতুন যোগ
+    { name: 'Friend Requests', path: '/friend-requests', icon: Users },
     { name: 'Tracking Map', path: '/tracking', icon: Map },
     { name: 'Places', path: '/places', icon: MapPin },
     { name: 'Hotels', path: '/hotels', icon: Building2 },
@@ -42,6 +46,7 @@ export default function MainLayout() {
     { name: 'Blog', path: '/blog', icon: BookOpen },
     { name: 'Leaderboard', path: '/leaderboard', icon: Trophy },
     { name: 'Weather', path: '/weather', icon: Cloud },
+    { name: 'Saved', path: '/saved', icon: Heart }, // ✅ Saved মেনু আইটেম
   ];
 
   return (
@@ -82,10 +87,10 @@ export default function MainLayout() {
           {/* Right: Actions */}
           <div className="flex items-center gap-2">
             <button
-              onClick={toggleTheme}
+              onClick={handleToggleTheme}
               className="p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg"
             >
-              {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+              {isDark ? <Sun size={20} /> : <Moon size={20} />}
             </button>
             <Link
               to="/notifications"

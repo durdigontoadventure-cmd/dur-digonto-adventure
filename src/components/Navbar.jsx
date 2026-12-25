@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, Menu, Moon, Sun, LogOut, Bell } from 'lucide-react';
+import { Search, Menu, Moon, Sun, LogOut, Bell, Heart } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -151,6 +151,14 @@ export default function Navbar() {
                         onClick={() => setMenuOpen(false)}
                       >
                         ✏️ এডিট প্রোফাইল
+                      </Link>
+                      {/* ✅ Saved মেনু আইটেম */}
+                      <Link
+                        to="/saved"
+                        className="flex items-center gap-2 px-4 py-2.5 hover:bg-brand-cloud dark:hover:bg-gray-800 text-sm text-brand-charcoal dark:text-white"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        <Heart size={14} className="text-red-500" /> সেভ করা
                       </Link>
                       <Link
                         to="/settings"

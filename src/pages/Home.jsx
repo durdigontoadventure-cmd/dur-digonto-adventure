@@ -143,12 +143,30 @@ export default function Home() {
     }, 1000);
   };
 
-  const toggleFavorite = (name) => {
+  // ✅ Favorites টগল (Firestore-এ সেভ সহ)
+  const toggleFavorite = async (name) => {
+    if (!user) return toast.error('লগইন করুন');
+    
     let newFavs;
-    if (favorites.includes(name)) { newFavs = favorites.filter(f => f !== name); toast.success(name + ' removed from favorites'); }
-    else { newFavs = [...favorites, name]; toast.success(name + ' added to favorites'); }
+    if (favorites.includes(name)) {
+      newFavs = favorites.filter(f => f !== name);
+      toast.success(name + ' removed from favorites');
+    } else {
+      newFavs = [...favorites, name];
+      toast.success(name + ' added to favorites');
+    }
+    
     setFavorites(newFavs);
     localStorage.setItem('ddaFavorites', JSON.stringify(newFavs));
+    
+    // ✅ Firestore-এ সেভ করুন
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        favorites: newFavs
+      });
+    } catch (err) {
+      console.error('Error saving favorites:', err);
+    }
   };
 
   const handleQuickLink = (action) => {
