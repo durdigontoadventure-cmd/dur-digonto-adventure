@@ -1,17 +1,15 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   collection, query, where, onSnapshot, doc, updateDoc, deleteDoc,
   arrayUnion, arrayRemove, serverTimestamp, getDocs, writeBatch,
-  getDoc, limit
+  getDoc, limit, setDoc
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import {
-  Users, UserPlus, UserCheck, UserX, Clock, Check, X, Ban,
-  Search, Loader2, AlertCircle, RefreshCw, MessageCircle,
-  MapPin, Globe, Shield, ChevronRight, Eye, Trash2,
-  Send, Inbox, Heart, Sparkles, Filter
+  Users, UserPlus, UserX, Clock, Check, X, Ban,
+  Search, Loader2, Eye, Sparkles, Inbox, Send
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -24,7 +22,6 @@ const TABS = [
 
 export default function FriendRequests() {
   const { user, profile } = useAuth();
-  const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState('received');
   const [receivedRequests, setReceivedRequests] = useState([]);
@@ -162,13 +159,12 @@ export default function FriendRequests() {
     fetchSuggested();
   }, [user, profile?.friends, profile?.blockedUsers]);
 
-  // ✅ Accept Request
+  // ✅ Accept Request (শুধু নিজের ডকুমেন্ট ও রিকোয়েস্ট আপডেট, ব্যাচে)
   const handleAccept = async (request) => {
     if (!user || processing) return;
     setProcessing(true);
     try {
       const batch = writeBatch(db);
-      const requestId = [request.senderId, request.receiverId].sort().join('_');
 
       // রিকোয়েস্ট আপডেট
       batch.update(doc(db, 'friendRequests', request.id), {
@@ -176,15 +172,12 @@ export default function FriendRequests() {
         respondedAt: serverTimestamp(),
       });
 
-      // দুই ইউজারের friends অ্যারেতে যোগ
+      // নিজের friends অ্যারেতে যোগ
       batch.update(doc(db, 'users', user.uid), {
         friends: arrayUnion(request.senderId),
       });
-      batch.update(doc(db, 'users', request.senderId), {
-        friends: arrayUnion(user.uid),
-      });
 
-      // নোটিফিকেশন পাঠানো
+      // নোটিফিকেশন তৈরি (setDoc দিয়ে নতুন ডকুমেন্ট)
       const notifRef = doc(collection(db, 'notifications'));
       batch.set(notifRef, {
         receiverId: request.senderId,
@@ -198,6 +191,14 @@ export default function FriendRequests() {
       });
 
       await batch.commit();
+
+      // ক্যাশ ক্লিয়ার করে ফ্রেন্ড লিস্ট রিফ্রেশ
+      setUserCache(prev => {
+        const copy = { ...prev };
+        delete copy[request.senderId];
+        return copy;
+      });
+
       toast.success('ফ্রেন্ড রিকোয়েস্ট গ্রহণ করা হয়েছে! 🎉');
     } catch (err) {
       console.error(err);
@@ -217,6 +218,7 @@ export default function FriendRequests() {
       });
       toast.success('রিকোয়েস্ট বাতিল করা হয়েছে');
     } catch (err) {
+      console.error(err);
       toast.error('সমস্যা হয়েছে');
     }
   };
@@ -228,6 +230,7 @@ export default function FriendRequests() {
       await deleteDoc(doc(db, 'friendRequests', request.id));
       toast.success('রিকোয়েস্ট বাতিল করা হয়েছে');
     } catch (err) {
+      console.error(err);
       toast.error('সমস্যা হয়েছে');
     }
   };
@@ -279,12 +282,12 @@ export default function FriendRequests() {
     }
   };
 
-  // ✅ Send Friend Request (সাজেস্টেড ইউজার থেকে)
+  // ✅ Send Friend Request (setDoc দিয়ে নতুন ডকুমেন্ট তৈরি)
   const handleSendRequest = async (targetUser) => {
     if (!user) return toast.error('লগইন করুন');
     try {
       const requestId = [user.uid, targetUser.id].sort().join('_');
-      await updateDoc(doc(db, 'friendRequests', requestId), {
+      await setDoc(doc(db, 'friendRequests', requestId), {
         senderId: user.uid,
         senderName: profile?.name || 'User',
         senderAvatar: profile?.avatar || '',
@@ -295,26 +298,11 @@ export default function FriendRequests() {
         message: '',
         status: 'pending',
         createdAt: serverTimestamp(),
-      }).catch(async () => {
-        // ডকুমেন্ট না থাকলে তৈরি
-        const { setDoc } = await import('firebase/firestore');
-        await setDoc(doc(db, 'friendRequests', requestId), {
-          senderId: user.uid,
-          senderName: profile?.name || 'User',
-          senderAvatar: profile?.avatar || '',
-          senderUsername: profile?.username || '',
-          receiverId: targetUser.id,
-          receiverName: targetUser.name || 'User',
-          type: 'friend',
-          message: '',
-          status: 'pending',
-          createdAt: serverTimestamp(),
-        });
       });
 
-      // নোটিফিকেশন
+      // নোটিফিকেশন তৈরি
       const notifRef = doc(collection(db, 'notifications'));
-      await updateDoc(notifRef, {
+      await setDoc(notifRef, {
         receiverId: targetUser.id,
         senderId: user.uid,
         senderName: profile?.name || 'User',
@@ -324,19 +312,6 @@ export default function FriendRequests() {
         text: 'আপনাকে ফ্রেন্ড রিকোয়েস্ট পাঠিয়েছেন',
         read: false,
         createdAt: serverTimestamp(),
-      }).catch(async () => {
-        const { setDoc } = await import('firebase/firestore');
-        await setDoc(notifRef, {
-          receiverId: targetUser.id,
-          senderId: user.uid,
-          senderName: profile?.name || 'User',
-          senderAvatar: profile?.avatar || '',
-          type: 'friend_request',
-          requestSenderId: user.uid,
-          text: 'আপনাকে ফ্রেন্ড রিকোয়েস্ট পাঠিয়েছেন',
-          read: false,
-          createdAt: serverTimestamp(),
-        });
       });
 
       toast.success('ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে!');
@@ -369,7 +344,6 @@ export default function FriendRequests() {
     }
   };
 
-  // ✅ ট্যাব অনুযায়ী ডেটা
   const getTabData = () => {
     if (activeTab === 'received') return receivedRequests;
     if (activeTab === 'sent') return sentRequests;
@@ -391,7 +365,6 @@ export default function FriendRequests() {
   return (
     <div className="min-h-screen bg-[#f7f8f7] dark:bg-brand-navy pb-24 pt-20 font-sans">
       <div className="max-w-3xl mx-auto px-4">
-
         {/* Header */}
         <div className="flex justify-between items-center mb-6">
           <div>
@@ -649,7 +622,7 @@ export default function FriendRequests() {
           </div>
         )}
 
-        {/* Suggested Users (শুধু Friends ট্যাবে) */}
+        {/* Suggested Users */}
         {activeTab === 'friends' && suggestedUsers.length > 0 && (
           <div className="mt-6">
             <h2 className="font-bold text-gray-800 dark:text-white mb-3 flex items-center gap-2">

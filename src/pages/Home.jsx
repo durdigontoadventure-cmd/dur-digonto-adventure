@@ -90,7 +90,6 @@ export default function Home() {
 
   const toggleSidebar = () => window.dispatchEvent(new CustomEvent('toggle-sidebar'));
 
-  // ✅ চেক-ইন পয়েন্ট Firestore-এ সেভ
   const handleDailyCheckIn = async () => {
     if (!user) return toast.error('লগইন করুন');
     if (hasCheckedIn) return toast.error('আপনি আজ ইতিমধ্যে চেক-ইন করেছেন!');
@@ -143,7 +142,6 @@ export default function Home() {
     }, 1000);
   };
 
-  // ✅ Favorites টগল (Firestore-এ সেভ সহ)
   const toggleFavorite = async (name) => {
     if (!user) return toast.error('লগইন করুন');
     
@@ -159,7 +157,6 @@ export default function Home() {
     setFavorites(newFavs);
     localStorage.setItem('ddaFavorites', JSON.stringify(newFavs));
     
-    // ✅ Firestore-এ সেভ করুন
     try {
       await updateDoc(doc(db, 'users', user.uid), {
         favorites: newFavs
@@ -169,8 +166,9 @@ export default function Home() {
     }
   };
 
+  // ✅ Favorites ক্লিকে সরাসরি /saved পেজে নিয়ে যাবে
   const handleQuickLink = (action) => {
-    if (action === 'Favorites') { setShowingFavorites(true); setCurrentCategory(''); setSearchQuery(''); }
+    if (action === 'Favorites') { navigate('/saved'); }
     else if (action === 'Places') navigate('/places');
     else if (action === 'Hotels') navigate('/hotels');
     else if (action === 'Nearby') navigate('/tracking');

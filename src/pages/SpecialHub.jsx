@@ -1,381 +1,569 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../firebase/config';
-import { 
-  collection, query, where, getDocs, addDoc, serverTimestamp, 
-  onSnapshot, orderBy, limit 
+import {
+  doc, onSnapshot, collection, query, where, getDocs, addDoc, serverTimestamp
 } from 'firebase/firestore';
-import { 
-  Sparkles, History, BrainCircuit, AlertTriangle, 
-  Send, Loader2, MapPin, Calendar, Clock, AlertCircle, RefreshCw
-} from 'lucide-react';
 import toast from 'react-hot-toast';
-import { timeAgo } from '../lib/dateUtils';
+import {
+  Sparkles, Trophy, Flame, Camera, Calculator, Wallet, CheckCircle2,
+  Gift, MapPin, BookOpen, Users, Target, Star, TrendingUp,
+  ChevronRight, Lock, Award, Route, Clock, Loader2, Crown, Heart,
+  Compass, Calendar, Hotel, AlertTriangle, Construction, Droplets,
+  Car, X, PlusCircle
+} from 'lucide-react';
 
-// ✅ Alert Types with Expiry Hours
-const ALERT_TYPES = {
-  Traffic: { label: 'যানজট', color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-900/20', expiryHours: 4 },
-  Accident: { label: 'দুর্ঘটনা', color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20', expiryHours: 8 },
-  Landslide: { label: 'ল্যান্ডস্লাইড', color: 'text-yellow-600', bg: 'bg-yellow-50 dark:bg-yellow-900/20', expiryHours: 24 },
-  Weather: { label: 'আবহাওয়া', color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20', expiryHours: 12 },
-  Flood: { label: 'বন্যা', color: 'text-teal-600', bg: 'bg-teal-50 dark:bg-teal-900/20', expiryHours: 48 },
-};
+// ✅ লেভেল হিসাব (প্রতি ৫০০ XP = ১ লেভেল)
+const XP_PER_LEVEL = 500;
 
-// ✅ Dynamic AI Plan Generator
-const generateDynamicPlan = (place, days, budget, vibe) => {
-  const numDays = parseInt(days) || 3;
-  const totalBudget = parseInt(budget) || 5000;
-  const perDayBudget = Math.round(totalBudget / numDays);
-  
-  const vibeActivities = {
-    Adventure: 'ট্রেকিং, হাইকিং, নৌকা ভ্রমণ',
-    Relaxing: 'প্রকৃতি দর্শন, ক্যাফে, স্পা',
-    Family: 'পার্ক, জাদুঘর, পরিবার-বান্ধব স্পট',
-  };
-  const activity = vibeActivities[vibe] || vibeActivities.Adventure;
+// ✅ ব্যাজ তালিকা
+const BADGES = [
+  { id: 'explorer', name: 'Explorer', icon: '🥉', threshold: 10, type: 'districts', desc: '১০টি জেলা ভিজিট করুন' },
+  { id: 'adventurer', name: 'Adventurer', icon: '🥈', threshold: 25, type: 'districts', desc: '২৫টি জেলা ভিজিট করুন' },
+  { id: 'voyager', name: 'Voyager', icon: '🥇', threshold: 40, type: 'districts', desc: '৪০টি জেলা ভিজিট করুন' },
+  { id: 'legend', name: 'Legend', icon: '🏆', threshold: 64, type: 'districts', desc: '৬৪টি জেলা ভিজিট করুন' },
+  { id: 'streak7', name: '7-Day Streak', icon: '🔥', threshold: 7, type: 'streak', desc: '৭ দিন একটানা অ্যাক্টিভ থাকুন' },
+  { id: 'streak30', name: '30-Day Streak', icon: '⚡', threshold: 30, type: 'streak', desc: '৩০ দিন একটানা অ্যাক্টিভ থাকুন' },
+  { id: 'trips5', name: 'Trip Starter', icon: '🚀', threshold: 5, type: 'trips', desc: '৫টি ট্রিপ সম্পন্ন করুন' },
+  { id: 'trips20', name: 'Trip Master', icon: '✈️', threshold: 20, type: 'trips', desc: '২০টি ট্রিপ সম্পন্ন করুন' },
+];
 
-  const plans = [];
-  for (let i = 1; i <= numDays; i++) {
-    if (i === 1) {
-      plans.push({ 
-        day: i, 
-        title: 'আগমন ও চেক-ইন',
-        morning: `${place} পৌঁছান`,
-        afternoon: 'হোটেলে চেক-ইন ও বিশ্রাম',
-        evening: 'স্থানীয় বাজার ও খাবার',
-        cost: Math.round(perDayBudget * 0.8)
-      });
-    } else if (i === numDays) {
-      plans.push({ 
-        day: i, 
-        title: 'বিদায় ও প্রত্যাবর্তন',
-        morning: 'সকালের নাস্তা',
-        afternoon: 'চেক-আউট ও শেষ মুহূর্তের কেনাকাটা',
-        evening: 'নিজ গন্তব্যে ফিরে যান',
-        cost: Math.round(perDayBudget * 0.6)
-      });
-    } else {
-      plans.push({ 
-        day: i, 
-        title: `${vibe} দিন`,
-        morning: `${activity.split(',')[0] || 'স্থানীয় দর্শনীয় স্থান'} ভ্রমণ`,
-        afternoon: `দুপুরের খাবার (বাজেট: ৳${Math.round(perDayBudget * 0.3)})`,
-        evening: `${activity.split(',')[1] || 'স্থানীয় সংস্কৃতি'} উপভোগ`,
-        cost: perDayBudget
-      });
-    }
-  }
-  return plans;
-};
+// ✅ রোড অ্যালার্টের ধরন
+const ALERT_TYPES = [
+  { id: 'accident', label: 'দুর্ঘটনা', icon: AlertTriangle, color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20' },
+  { id: 'jam', label: 'যানজট', icon: Car, color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-900/20' },
+  { id: 'flood', label: 'বন্যা/পানি', icon: Droplets, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20' },
+  { id: 'construction', label: 'নির্মাণকাজ', icon: Construction, color: 'text-yellow-600', bg: 'bg-yellow-50 dark:bg-yellow-900/20' },
+];
 
 export default function SpecialHub() {
   const { user, profile } = useAuth();
-  const [activeTab, setActiveTab] = useState('memory');
+  const navigate = useNavigate();
 
-  // --- 1. MEMORY LANE STATE ---
-  const [memories, setMemories] = useState([]);
-  const [memoryLoading, setMemoryLoading] = useState(true);
-  const [memoryError, setMemoryError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [liveProfile, setLiveProfile] = useState(profile || {});
+  const [challengeStats, setChallengeStats] = useState({ entries: 0, completed: 0 });
+  const [tripsCount, setTripsCount] = useState(0);
+  const [activeAlerts, setActiveAlerts] = useState([]);
 
-  // --- 2. AI PLANNER STATE ---
-  const [aiPrompt, setAiPrompt] = useState({ place: '', days: '3', budget: '5000', vibe: 'Adventure' });
-  const [aiResult, setAiResult] = useState(null);
-  const [aiLoading, setAiLoading] = useState(false);
-
-  // --- 3. ROAD ALERTS STATE ---
-  const [alerts, setAlerts] = useState([]);
-  const [alertsLoading, setAlertsLoading] = useState(true);
-  const [alertsError, setAlertsError] = useState(null);
-  const [newAlert, setNewAlert] = useState({ type: 'Traffic', location: '', description: '' });
+  // ✅ রোড অ্যালার্ট মোডাল স্টেট
+  const [showAlertModal, setShowAlertModal] = useState(false);
+  const [alertType, setAlertType] = useState('accident');
+  const [alertLocation, setAlertLocation] = useState('');
+  const [alertDesc, setAlertDesc] = useState('');
   const [submittingAlert, setSubmittingAlert] = useState(false);
 
-  // ✅ MEMORY LANE (Loading & Error Handling)
+  // ✅ প্রোফাইলের রিয়েল-টাইম ডেটা
   useEffect(() => {
-    if (!user) {
-      setMemoryLoading(false);
-      return;
-    }
-    
-    const fetchMemories = async () => {
-      setMemoryLoading(true);
-      setMemoryError(null);
-      try {
-        const q = query(collection(db, 'journals'), where('userId', '==', user.uid), limit(20));
-        const snap = await getDocs(q);
-        const allJournals = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        
-        const today = new Date();
-        const todayMonthDay = `${today.getMonth() + 1}-${today.getDate()}`;
+    if (!user) { setLoading(false); return; }
 
-        const matched = allJournals.filter(j => {
-          if (!j.startDate) return false;
-          const jDate = j.startDate?.toDate?.() || new Date(j.startDate);
-          const jMonthDay = `${jDate.getMonth() + 1}-${jDate.getDate()}`;
-          return jMonthDay === todayMonthDay;
-        });
-        setMemories(matched);
-      } catch (error) {
-        console.error(error);
-        setMemoryError('স্মৃতি লোড করতে সমস্যা হয়েছে');
-      } finally {
-        setMemoryLoading(false);
-      }
-    };
-    fetchMemories();
+    const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+      if (snap.exists()) setLiveProfile(snap.data());
+      setLoading(false);
+    }, (err) => {
+      console.warn('Profile snapshot error:', err.message);
+      setLoading(false);
+    });
+
+    return () => unsub();
   }, [user]);
 
-  // ✅ ROAD ALERTS (Loading & Error Handling)
+  // ✅ চ্যালেঞ্জ, ট্রিপ ও রোড অ্যালার্ট লোড
   useEffect(() => {
-    setAlertsLoading(true);
-    const q = query(collection(db, 'roadAlerts'), orderBy('createdAt', 'desc'), limit(20));
-    const unsub = onSnapshot(q, (snap) => {
-      setAlerts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      setAlertsLoading(false);
-    }, (err) => {
-      console.error("Alert error:", err);
-      setAlertsError('অ্যালার্ট লোড করতে সমস্যা হয়েছে');
-      setAlertsLoading(false);
-    });
-    return unsub;
-  }, []);
+    if (!user) return;
 
-  // ✅ AI Plan Generate (Dynamic)
-  const handleAIGenerate = (e) => {
-    e.preventDefault();
-    if (!aiPrompt.place.trim()) return toast.error('গন্তব্যের নাম লিখুন');
-    if (Number(aiPrompt.budget) <= 0) return toast.error('সঠিক বাজেট দিন');
-    
-    setAiLoading(true);
-    setTimeout(() => {
-      const plan = generateDynamicPlan(aiPrompt.place, aiPrompt.days, aiPrompt.budget, aiPrompt.vibe);
-      setAiResult(plan);
-      setAiLoading(false);
-      toast.success('ট্রিপ প্ল্যান তৈরি হয়েছে!');
-    }, 1200);
-  };
+    const loadCounts = async () => {
+      // Photo Challenge এন্ট্রি
+      try {
+        const q = query(collection(db, 'photoChallenges'), where('userId', '==', user.uid));
+        const snap = await getDocs(q);
+        const entries = snap.size;
+        const completed = snap.docs.filter(d => d.data().status === 'completed').length;
+        setChallengeStats({ entries, completed });
+      } catch {}
 
-  // ✅ Submit Alert (Validation + Author ID)
-  const submitAlert = async (e) => {
+      // ট্রিপ সংখ্যা
+      try {
+        for (const coll of ['trackingSessions', 'journeys', 'trips']) {
+          const q = query(collection(db, coll), where('userId', '==', user.uid));
+          const snap = await getDocs(q);
+          if (snap.size > 0) { setTripsCount(snap.size); break; }
+        }
+      } catch {}
+    };
+
+    loadCounts();
+
+    // ✅ রিয়েল-টাইম রোড অ্যালার্ট শোনা
+    try {
+      const alertsQuery = query(collection(db, 'roadAlerts'), where('status', '==', 'active'));
+      const unsubAlerts = onSnapshot(alertsQuery, (snap) => {
+        setActiveAlerts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      }, (err) => console.warn('Alerts load error:', err.message));
+
+      return () => unsubAlerts();
+    } catch {}
+  }, [user]);
+
+  // ✅ রোড অ্যালার্ট জমা দেওয়া
+  const handleSubmitAlert = async (e) => {
     e.preventDefault();
-    if (!user) return toast.error('অ্যালার্ট পোস্ট করতে লগইন করুন');
-    
-    const location = newAlert.location.trim();
-    const description = newAlert.description.trim();
-    
-    if (!location || !description) return toast.error('সব ঘর পূরণ করুন');
-    if (location.length > 150) return toast.error('লোকেশন ১৫০ অক্ষরের কম হতে হবে');
-    if (description.length > 1000) return toast.error('বিবরণ ১০০০ অক্ষরের কম হতে হবে');
-    
+    if (!user) return toast.error('লগইন করুন');
+    if (!alertLocation.trim()) return toast.error('রোড/स्थানের নাম লিখুন');
+
     setSubmittingAlert(true);
     try {
-      const now = new Date();
-      const expiryHours = ALERT_TYPES[newAlert.type]?.expiryHours || 4;
-      const expiresAt = new Date(now.getTime() + expiryHours * 60 * 60 * 1000);
-      
       await addDoc(collection(db, 'roadAlerts'), {
-        authorId: user.uid,
-        authorName: profile?.name || 'User',
-        authorAvatar: profile?.avatar || '',
-        type: newAlert.type,
-        location,
-        description,
-        createdAt: serverTimestamp(),
-        expiresAt: expiresAt,
+        userId: user.uid,
+        userName: profile?.name || 'Traveler',
+        type: alertType,
+        location: alertLocation.trim(),
+        description: alertDesc.trim(),
         status: 'active',
-        verified: false,
+        createdAt: serverTimestamp(),
       });
-      
-      toast.success('অ্যালার্ট পোস্ট হয়েছে!');
-      setNewAlert({ type: 'Traffic', location: '', description: '' });
-    } catch (error) {
-      toast.error('পোস্ট করতে সমস্যা হয়েছে');
+      toast.success('রোড অ্যালার্ট সফলভাবে রিপোর্ট হয়েছে! 🚨');
+      setShowAlertModal(false);
+      setAlertType('accident');
+      setAlertLocation('');
+      setAlertDesc('');
+    } catch (err) {
+      console.error(err);
+      toast.error('রিপোর্ট করতে সমস্যা হয়েছে');
     } finally {
       setSubmittingAlert(false);
     }
   };
 
-  // ✅ Alert Expiry Check
-  const activeAlerts = useMemo(() => {
-    const now = new Date();
-    return alerts.filter(a => {
-      if (!a.expiresAt) return true;
-      const expDate = a.expiresAt?.toDate?.() || new Date(a.expiresAt);
-      return expDate > now;
+  // ✅ পরিসংখ্যান হিসাব
+  const stats = useMemo(() => {
+    const visited = Array.isArray(liveProfile?.visitedDistricts) ? liveProfile.visitedDistricts : [];
+    const points = liveProfile?.checkInPoints || 0;
+    const streak = liveProfile?.streak || 0;
+    const trips = liveProfile?.tripCount || tripsCount || 0;
+    const xp = points + visited.length * 50 + trips * 100 + challengeStats.entries * 25;
+    const level = Math.floor(xp / XP_PER_LEVEL) + 1;
+    const xpInLevel = xp % XP_PER_LEVEL;
+    const xpProgress = Math.round((xpInLevel / XP_PER_LEVEL) * 100);
+
+    const earned = BADGES.filter(b => {
+      if (b.type === 'districts') return visited.length >= b.threshold;
+      if (b.type === 'streak') return streak >= b.threshold;
+      if (b.type === 'trips') return trips >= b.threshold;
+      return false;
     });
-  }, [alerts]);
+
+    return {
+      visitedCount: visited.length,
+      points, streak, trips, xp, level, xpInLevel, xpProgress,
+      earnedBadges: earned,
+      totalBadges: BADGES.length,
+      challengeEntries: challengeStats.entries,
+    };
+  }, [liveProfile, tripsCount, challengeStats]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#f7f8f7] dark:bg-brand-navy flex items-center justify-center">
+        <Loader2 className="animate-spin text-brand-green" size={40} />
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-4xl mx-auto p-4 pt-20 pb-24 space-y-6">
-      
-      <div className="text-center mb-8">
-        <h1 className="text-3xl font-bold text-brand-charcoal dark:text-white flex items-center justify-center gap-2">
-          <Sparkles className="text-brand-orange" size={32} /> Special Features
-        </h1>
-        <p className="text-sm text-brand-stone mt-1">আমাদের এক্সক্লুসিভ ফিচারগুলো এক্সপ্লোর করুন</p>
-      </div>
+    <div className="min-h-screen bg-[#f7f8f7] dark:bg-brand-navy pt-20 pb-24">
+      <div className="max-w-6xl mx-auto px-4">
 
-      {/* Tabs */}
-      <div className="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-xl mb-6">
-        <button onClick={() => setActiveTab('memory')} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition ${activeTab === 'memory' ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-green' : 'text-gray-500'}`}>
-          <History size={16} /> Memory Lane
-        </button>
-        <button onClick={() => setActiveTab('ai')} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition ${activeTab === 'ai' ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-green' : 'text-gray-500'}`}>
-          <BrainCircuit size={16} /> AI Planner
-        </button>
-        <button onClick={() => setActiveTab('alerts')} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition ${activeTab === 'alerts' ? 'bg-white dark:bg-gray-700 shadow-sm text-brand-green' : 'text-gray-500'}`}>
-          <AlertTriangle size={16} /> Road Alerts
-        </button>
-      </div>
-
-      {/* --- 1. MEMORY LANE TAB --- */}
-      {activeTab === 'memory' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div className="bg-gradient-to-r from-purple-500 to-pink-500 rounded-2xl p-6 text-white shadow-md">
-            <h2 className="text-xl font-bold mb-2">On This Day</h2>
-            <p className="text-sm text-white/90">আজকের দিনে (গত বছরগুলোতে) আপনার ভ্রমণের স্মৃতিচারণ।</p>
+        {/* ✅ হিরো সেকশন */}
+        <div className="bg-gradient-to-br from-brand-green via-green-600 to-emerald-700 rounded-3xl p-6 md:p-8 text-white shadow-xl mb-8 relative overflow-hidden">
+          <div className="absolute -right-8 -top-8 opacity-10">
+            <Sparkles size={200} />
           </div>
-          
-          {memoryLoading ? (
-            <div className="flex justify-center py-10"><Loader2 className="animate-spin text-brand-green" size={32} /></div>
-          ) : memoryError ? (
-            <div className="p-4 bg-red-50 dark:bg-red-900/10 rounded-2xl text-center">
-              <p className="text-red-600 text-sm mb-2">{memoryError}</p>
-              <button onClick={() => window.location.reload()} className="text-xs text-brand-green font-bold flex items-center gap-1 mx-auto">
-                <RefreshCw size={12} /> আবার চেষ্টা করুন
-              </button>
+          <div className="relative z-10">
+            <div className="flex items-center gap-2 mb-2">
+              <Sparkles size={24} className="text-yellow-300" />
+              <span className="text-sm font-bold text-green-100 uppercase tracking-wider">Special Features</span>
             </div>
-          ) : memories.length > 0 ? (
-            memories.map(m => (
-              <div key={m.id} className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
-                <h3 className="font-bold text-brand-charcoal dark:text-white">{m.title}</h3>
-                <p className="text-sm text-brand-stone mt-1 flex items-center gap-1"><MapPin size={12}/> {m.place}</p>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-3 line-clamp-2">{m.story}</p>
-                <p className="text-xs text-brand-green mt-2 font-semibold">আজকের দিনে</p>
+            <h1 className="text-3xl md:text-4xl font-extrabold mb-2">বিশেষ ফিচারসমূহ</h1>
+            <p className="text-green-100 max-w-lg mb-6">
+              চ্যালেঞ্জ, রিওয়ার্ড, টুলস আর এক্সক্লুসিভ কনটেন্ট — আপনার ভ্রমণকে আরও বিশেষ করুন।
+            </p>
+
+            {/* লেভেল ও XP */}
+            <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 max-w-md border border-white/20">
+              <div className="flex justify-between items-center mb-2">
+                <div className="flex items-center gap-2">
+                  <Crown size={20} className="text-yellow-300" />
+                  <span className="font-bold">লেভেল {stats.level}</span>
+                </div>
+                <span className="text-sm font-bold text-yellow-300">{stats.xp} XP</span>
               </div>
-            ))
-          ) : (
-            <div className="text-center py-10 bg-white dark:bg-gray-900 rounded-2xl border dark:border-gray-800">
-              <History size={40} className="mx-auto text-gray-300 mb-3" />
-              <p className="text-gray-500">আজকের দিনে কোনো স্মৃতি নেই।</p>
+              <div className="h-2.5 bg-black/20 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-yellow-400 rounded-full transition-all duration-1000"
+                  style={{ width: `${stats.xpProgress}%` }}
+                />
+              </div>
+              <p className="text-xs text-green-100 mt-1.5">
+                পরবর্তী লেভেলে যেতে আরও {XP_PER_LEVEL - stats.xpInLevel} XP প্রয়োজন
+              </p>
             </div>
-          )}
+          </div>
         </div>
-      )}
 
-      {/* --- 2. AI PLANNER TAB --- */}
-      {activeTab === 'ai' && (
-        <div className="space-y-6 animate-in fade-in">
-          <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 border border-gray-100 dark:border-gray-800 shadow-sm">
-            <h2 className="font-bold text-lg mb-4 flex items-center gap-2 text-brand-charcoal dark:text-white">
-              <BrainCircuit className="text-brand-green" /> AI Trip Planner
-            </h2>
-            <form onSubmit={handleAIGenerate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs text-brand-stone">কোথায় যেতে চান?</label>
-                <input className="input mt-1 w-full" placeholder="যেমন: সাজেক" value={aiPrompt.place} onChange={e => setAiPrompt({...aiPrompt, place: e.target.value})} />
-              </div>
-              <div>
-                <label className="text-xs text-brand-stone">কত দিনের ট্রিপ?</label>
-                <select className="input mt-1 w-full" value={aiPrompt.days} onChange={e => setAiPrompt({...aiPrompt, days: e.target.value})}>
-                  <option value="1">১ দিন</option>
-                  <option value="2">২ দিন</option>
-                  <option value="3">৩ দিন</option>
-                  <option value="5">৫ দিন</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-brand-stone">বাজেট (৳)</label>
-                <input type="number" min="100" className="input mt-1 w-full" value={aiPrompt.budget} onChange={e => setAiPrompt({...aiPrompt, budget: e.target.value})} />
-              </div>
-              <div>
-                <label className="text-xs text-brand-stone">ভ্রমণের ধরন</label>
-                <select className="input mt-1 w-full" value={aiPrompt.vibe} onChange={e => setAiPrompt({...aiPrompt, vibe: e.target.value})}>
-                  <option value="Adventure">Adventure</option>
-                  <option value="Relaxing">Relaxing</option>
-                  <option value="Family">Family</option>
-                </select>
-              </div>
-              <button type="submit" disabled={aiLoading} className="md:col-span-2 bg-brand-green text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 mt-2 hover:bg-green-800 transition">
-                {aiLoading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />} 
-                {aiLoading ? 'তৈরি হচ্ছে...' : 'প্ল্যান তৈরি করুন'}
-              </button>
-            </form>
-          </div>
-
-          {aiResult && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 border border-brand-green/30 shadow-sm">
-              <h3 className="font-bold text-brand-green mb-4">আপনার কাস্টম ইটিনারারি</h3>
-              <div className="space-y-4 relative border-l-2 border-brand-green/30 ml-2 pl-4">
-                {aiResult.map((item, i) => (
-                  <div key={i} className="relative">
-                    <div className="absolute -left-[23px] top-1 w-3 h-3 bg-brand-green rounded-full border-2 border-white dark:border-gray-900"></div>
-                    <p className="font-bold text-sm text-brand-charcoal dark:text-white">Day {item.day}: {item.title}</p>
-                    <div className="mt-1 space-y-1 text-sm text-gray-600 dark:text-gray-400">
-                      <p>🌅 {item.morning}</p>
-                      <p>☀️ {item.afternoon}</p>
-                      <p>🌙 {item.evening}</p>
-                      <p className="text-xs text-brand-green font-semibold">💰 আনুমানিক খরচ: ৳{item.cost}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+        {/* ✅ দ্রুত পরিসংখ্যান */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+          <QuickStat icon={MapPin} label="ভিজিটেড জেলা" value={`${stats.visitedCount}/64`} color="bg-blue-500" />
+          <QuickStat icon={Flame} label="চেক-ইন স্ট্রিক" value={`${stats.streak} দিন`} color="bg-orange-500" />
+          <QuickStat icon={Award} label="অর্জিত ব্যাজ" value={`${stats.earnedBadges.length}/${stats.totalBadges}`} color="bg-purple-500" />
+          <QuickStat icon={Trophy} label="মোট ট্রিপ" value={stats.trips} color="bg-brand-green" />
         </div>
-      )}
 
-      {/* --- 3. ROAD ALERTS TAB --- */}
-      {activeTab === 'alerts' && (
-        <div className="grid md:grid-cols-2 gap-6 animate-in fade-in">
-          {/* Form */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 border border-gray-100 dark:border-gray-800 shadow-sm">
-            <h2 className="font-bold text-lg mb-4 text-brand-charcoal dark:text-white">নতুন অ্যালার্ট দিন</h2>
-            <form onSubmit={submitAlert} className="space-y-4">
-              <select className="input w-full" value={newAlert.type} onChange={e => setNewAlert({...newAlert, type: e.target.value})}>
-                {Object.entries(ALERT_TYPES).map(([key, val]) => (
-                  <option key={key} value={key}>{val.label}</option>
-                ))}
-              </select>
-              <input className="input w-full" maxLength={150} placeholder="কোথায় ঘটেছে? (যেমন: রাঙ্গামাটি রোড)" value={newAlert.location} onChange={e => setNewAlert({...newAlert, location: e.target.value})} />
-              <textarea className="input w-full min-h-[80px]" maxLength={1000} placeholder="বিস্তারিত লিখুন..." value={newAlert.description} onChange={e => setNewAlert({...newAlert, description: e.target.value})} />
-              <button type="submit" disabled={submittingAlert} className="w-full bg-brand-orange text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                {submittingAlert ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} 
-                {submittingAlert ? 'পোস্ট হচ্ছে...' : 'অ্যালার্ট পোস্ট করুন'}
-              </button>
-            </form>
-          </div>
+        {/* ✅ সেকশন ১: গেমিফিকেশন ও চ্যালেঞ্জ */}
+        <Section title="গেমিফিকেশন ও চ্যালেঞ্জ" icon={Target} subtitle="প্রতিদিন নতুন কিছু করুন, রিওয়ার্ড জিতুন">
+          <FeatureCard
+            icon={Camera}
+            title="Photo Challenge"
+            desc="ছবি তুলে চ্যালেঞ্জে অংশ নিন এবং XP জিতুন"
+            badge={stats.challengeEntries > 0 ? `${stats.challengeEntries} এন্ট্রি` : 'নতুন'}
+            color="from-pink-500 to-rose-500"
+            onClick={() => navigate('/challenge')}
+          />
+          <FeatureCard
+            icon={Flame}
+            title="Daily Streak"
+            desc="প্রতিদিন চেক-ইন করে স্ট্রিক ধরে রাখুন"
+            badge={stats.streak > 0 ? `${stats.streak} দিন 🔥` : 'শুরু করুন'}
+            color="from-orange-500 to-red-500"
+            onClick={() => navigate('/')}
+          />
+          <FeatureCard
+            icon={Calendar}
+            title="Monthly Challenges"
+            desc="এই মাসের চ্যালেঞ্জগুলো সম্পন্ন করুন"
+            badge="চলমান"
+            color="from-indigo-500 to-purple-500"
+            onClick={() => navigate('/challenge')}
+          />
+        </Section>
 
-          {/* List */}
-          <div className="space-y-3">
-            <h2 className="font-bold text-lg text-brand-charcoal dark:text-white">লাইভ অ্যালার্ট ({activeAlerts.length})</h2>
-            {alertsLoading ? (
-              <div className="flex justify-center py-6"><Loader2 className="animate-spin text-brand-green" size={24} /></div>
-            ) : alertsError ? (
-              <p className="text-red-500 text-sm text-center">{alertsError}</p>
-            ) : activeAlerts.length > 0 ? (
-              activeAlerts.map(a => {
-                const typeInfo = ALERT_TYPES[a.type] || ALERT_TYPES.Traffic;
+        {/* ✅ নতুন সেকশন: রোড অ্যালার্ট (Road Alert) */}
+        <Section title="রোড অ্যালার্ট ও নিরাপত্তা" icon={AlertTriangle} subtitle="রাস্তার অবস্থা জানুন, নিরাপদে ভ্রমণ করুন">
+          {/* লাইভ অ্যালার্ট স্ট্যাটাস কার্ড */}
+          <FeatureCard
+            icon={AlertTriangle}
+            title="Live Road Alerts"
+            desc="দুর্ঘটনা, বন্যা, যানজট বা রাস্তা বন্ধের লাইভ আপডেট দেখুন"
+            badge={activeAlerts.length > 0 ? `${activeAlerts.length} অ্যাক্টিভ` : 'কোনো অ্যালার্ট নেই'}
+            color="from-red-500 to-rose-600"
+            onClick={() => navigate('/tracking')}
+          />
+
+          {/* দ্রুত রিপোর্ট কার্ড */}
+          <FeatureCard
+            icon={PlusCircle}
+            title="Report Road Issue"
+            desc="রাস্তার সমস্যা বা বিপদের তথ্য দিয়ে অন্য ভ্রমণকারীদের সতর্ক করুন"
+            badge="রিপোর্ট করুন"
+            color="from-orange-500 to-amber-500"
+            onClick={() => {
+              if (!user) return toast.error('রিপোর্ট করতে লগইন করুন');
+              setShowAlertModal(true);
+            }}
+          />
+
+          {/* SOS ইমার্জেন্সি কার্ড */}
+          <FeatureCard
+            icon={Heart}
+            title="Emergency Contacts"
+            desc="বিপদের সময় জরুরি নম্বর ও কন্টাক্ট এক জায়গায়"
+            badge="SOS"
+            color="from-purple-500 to-indigo-500"
+            onClick={() => navigate('/settings/emergency')}
+          />
+        </Section>
+
+        {/* ✅ সেকশন ২: রিওয়ার্ড ও অ্যাচিভমেন্ট */}
+        <Section title="রিওয়ার্ড ও অ্যাচিভমেন্ট" icon={Trophy} subtitle="আপনার অর্জনগুলো দেখুন">
+          <div className="col-span-full bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-gray-800 mb-4">
+            <h3 className="font-bold text-brand-charcoal dark:text-white mb-4 flex items-center gap-2">
+              <Award size={18} className="text-purple-500" /> ব্যাজ সংগ্রহ
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {BADGES.map((badge) => {
+                const isEarned = stats.earnedBadges.some(b => b.id === badge.id);
                 return (
-                  <div key={a.id} className={`bg-white dark:bg-gray-900 rounded-xl p-4 border-l-4 shadow-sm ${typeInfo.bg}`}>
-                    <div className="flex justify-between items-start">
-                      <span className={`text-xs font-bold px-2 py-1 rounded ${typeInfo.color} ${typeInfo.bg}`}>{typeInfo.label}</span>
-                      <span className="text-[10px] text-gray-400">{a.createdAt ? timeAgo(a.createdAt) : 'কিছুক্ষণ আগে'}</span>
-                    </div>
-                    <p className="font-bold text-sm text-brand-charcoal dark:text-white mt-2 flex items-center gap-1"><MapPin size={12}/> {a.location}</p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{a.description}</p>
-                    <p className="text-xs text-brand-stone mt-2">রিপোর্ট: {a.authorName}</p>
+                  <div
+                    key={badge.id}
+                    className={`relative rounded-xl p-3 border transition ${
+                      isEarned
+                        ? 'bg-gradient-to-br from-yellow-50 to-orange-50 dark:from-yellow-900/20 dark:to-orange-900/20 border-yellow-300 dark:border-yellow-700'
+                        : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'
+                    }`}
+                  >
+                    {!isEarned && <Lock size={14} className="absolute top-2 right-2 text-gray-400" />}
+                    <div className="text-3xl mb-1">{badge.icon}</div>
+                    <p className="font-bold text-sm text-brand-charcoal dark:text-white">{badge.name}</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 leading-tight">{badge.desc}</p>
                   </div>
                 );
-              })
-            ) : (
-              <div className="text-center py-10 bg-white dark:bg-gray-900 rounded-2xl border dark:border-gray-800">
-                <p className="text-gray-500">কোনো সক্রিয় অ্যালার্ট নেই।</p>
+              })}
+            </div>
+          </div>
+
+          <FeatureCard
+            icon={TrendingUp}
+            title="Leaderboard"
+            desc="শীর্ষ এক্সপ্লোরারদের সাথে তুলনা করুন"
+            badge="View All"
+            color="from-yellow-500 to-amber-500"
+            onClick={() => navigate('/leaderboard')}
+          />
+          <FeatureCard
+            icon={Heart}
+            title="Saved Items"
+            desc="আপনার সেভ করা সবকিছু এক জায়গায়"
+            badge={`${stats.visitedCount} জেলা`}
+            color="from-red-500 to-pink-500"
+            onClick={() => navigate('/saved')}
+          />
+          <FeatureCard
+            icon={Route}
+            title="Travel Stats"
+            desc="আপনার ভ্রমণের ইতিহাস ও পরিসংখ্যান"
+            badge={`${stats.trips} ট্রিপ`}
+            color="from-teal-500 to-cyan-500"
+            onClick={() => navigate('/tracking/history')}
+          />
+        </Section>
+
+        {/* ✅ সেকশন ৩: ট্রাভেল টুলস */}
+        <Section title="ট্রাভেল টুলস" icon={Calculator} subtitle="ভ্রমণ পরিকল্পনা সহজ করুন">
+          <FeatureCard
+            icon={Calculator}
+            title="Expense Splitter"
+            desc="বন্ধুদের সাথে খরচ ভাগ করুন সহজে"
+            badge="ফ্রি"
+            color="from-blue-500 to-indigo-500"
+            onClick={() => navigate('/splitter')}
+          />
+          <FeatureCard
+            icon={Wallet}
+            title="Trip Cost Planner"
+            desc="আপনার ভ্রমণের বাজেট হিসাব করুন"
+            badge="প্ল্যানার"
+            color="from-emerald-500 to-green-600"
+            onClick={() => navigate('/trip-cost')}
+          />
+          <FeatureCard
+            icon={CheckCircle2}
+            title="Packing Checklist"
+            desc="ভ্রমণের আগে কী কী লাগবে দেখে নিন"
+            badge="প্রস্তুতি"
+            color="from-violet-500 to-purple-500"
+            onClick={() => navigate('/journal')}
+          />
+        </Section>
+
+        {/* ✅ সেকশন ৪: এক্সক্লুসিভ কনটেন্ট */}
+        <Section title="এক্সক্লুসিভ কনটেন্ট" icon={Gift} subtitle="শুধু আপনার জন্য বিশেষ কিছু">
+          <FeatureCard
+            icon={Gift}
+            title="Special Offers"
+            desc="হোটেল ও ট্যুরে বিশেষ ছাড়"
+            badge="২০% ছাড়"
+            color="from-orange-500 to-red-500"
+            onClick={() => navigate('/hotels')}
+          />
+          <FeatureCard
+            icon={Compass}
+            title="Hidden Gems"
+            desc="কম পরিচিত কিন্তু সুন্দর স্থানগুলো আবিষ্কার করুন"
+            badge="নতুন"
+            color="from-green-500 to-emerald-600"
+            onClick={() => navigate('/places')}
+          />
+          <FeatureCard
+            icon={BookOpen}
+            title="Local Stories"
+            desc="স্থানীয় কিংবদন্তি ও ইতিহাসের গল্প পড়ুন"
+            badge="পড়ুন"
+            color="from-amber-500 to-yellow-500"
+            onClick={() => navigate('/blog')}
+          />
+        </Section>
+
+        {/* ✅ সেকশন ৫: সোশ্যাল ও কমিউনিটি */}
+        <Section title="সোশ্যাল ও কমিউনিটি" icon={Users} subtitle="অন্য ভ্রমণকারীদের সাথে যুক্ত হন">
+          <FeatureCard
+            icon={Users}
+            title="Travel Buddies"
+            desc="একই গন্তব্যে যাওয়া ভ্রমণসঙ্গী খুঁজুন"
+            badge="ম্যাচিং"
+            color="from-cyan-500 to-blue-500"
+            onClick={() => navigate('/groups')}
+          />
+          <FeatureCard
+            icon={Star}
+            title="Group Challenges"
+            desc="গ্রুপ মিলে চ্যালেঞ্জ সম্পন্ন করুন"
+            badge="টিম"
+            color="from-fuchsia-500 to-pink-500"
+            onClick={() => navigate('/groups')}
+          />
+          <FeatureCard
+            icon={Hotel}
+            title="Events & Meetups"
+            desc="আসন্ন ভ্রমণ ইভেন্টে যোগ দিন"
+            badge="ইভেন্ট"
+            color="from-rose-500 to-red-500"
+            onClick={() => navigate('/events')}
+          />
+        </Section>
+
+      </div>
+
+      {/* ✅ রোড অ্যালার্ট রিপোর্ট মোডাল */}
+      {showAlertModal && (
+        <div className="fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden my-8">
+            <div className="flex justify-between items-center p-5 border-b border-gray-100 dark:border-gray-800">
+              <h2 className="text-lg font-bold text-brand-charcoal dark:text-white flex items-center gap-2">
+                <AlertTriangle size={20} className="text-red-500" /> রোড অ্যালার্ট রিপোর্ট
+              </h2>
+              <button onClick={() => setShowAlertModal(false)} className="text-gray-400 hover:text-red-500">
+                <X size={22} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitAlert} className="p-5 space-y-4">
+              {/* অ্যালার্টের ধরন */}
+              <div>
+                <label className="text-xs font-bold text-gray-500 mb-2 block">সমস্যার ধরন</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {ALERT_TYPES.map((type) => (
+                    <button
+                      key={type.id}
+                      type="button"
+                      onClick={() => setAlertType(type.id)}
+                      className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-bold transition ${
+                        alertType === type.id
+                          ? 'border-brand-green bg-brand-green/10 text-brand-green'
+                          : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      <type.icon size={16} className={type.color} /> {type.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            )}
+
+              {/* লোকেশন */}
+              <div>
+                <label className="text-xs font-bold text-gray-500 mb-1 block">রোড / স্থানের নাম *</label>
+                <input
+                  value={alertLocation}
+                  onChange={(e) => setAlertLocation(e.target.value)}
+                  placeholder="যেমন: ঢাকা-চট্টগ্রাম হাইওয়ে, সীতাকুণ্ড..."
+                  required
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm outline-none focus:border-brand-green dark:text-white"
+                />
+              </div>
+
+              {/* বিবরণ */}
+              <div>
+                <label className="text-xs font-bold text-gray-500 mb-1 block">বিস্তারিত (ঐচ্ছিক)</label>
+                <textarea
+                  value={alertDesc}
+                  onChange={(e) => setAlertDesc(e.target.value)}
+                  placeholder="কী ঘটেছে বিস্তারিত লিখুন..."
+                  rows={3}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm outline-none focus:border-brand-green dark:text-white resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingAlert}
+                className="w-full bg-red-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-red-600 transition disabled:opacity-50"
+              >
+                {submittingAlert ? (
+                  <>
+                    <Loader2 className="animate-spin" size={18} /> রিপোর্ট হচ্ছে...
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle size={18} /> অ্যালার্ট জমা দিন
+                  </>
+                )}
+              </button>
+            </form>
           </div>
         </div>
       )}
 
     </div>
+  );
+}
+
+/* ================== ছোট কম্পোনেন্ট ================== */
+
+function QuickStat({ icon: Icon, label, value, color }) {
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl p-4 shadow-sm border border-gray-100 dark:border-gray-800">
+      <div className={`w-10 h-10 rounded-xl ${color} flex items-center justify-center mb-3`}>
+        <Icon size={20} className="text-white" />
+      </div>
+      <p className="text-2xl font-extrabold text-brand-charcoal dark:text-white leading-none">{value}</p>
+      <p className="text-xs text-brand-stone mt-1">{label}</p>
+    </div>
+  );
+}
+
+function Section({ title, icon: Icon, subtitle, children }) {
+  return (
+    <div className="mb-10">
+      <div className="flex items-center gap-3 mb-5">
+        <div className="w-10 h-10 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center">
+          <Icon size={20} />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-brand-charcoal dark:text-white">{title}</h2>
+          {subtitle && <p className="text-xs text-brand-stone">{subtitle}</p>}
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FeatureCard({ icon: Icon, title, desc, badge, color, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="group relative bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-gray-800 text-left hover:shadow-lg hover:-translate-y-1 hover:border-brand-green/40 transition-all overflow-hidden"
+    >
+      <div className={`absolute -right-6 -top-6 w-24 h-24 rounded-full bg-gradient-to-br ${color} opacity-10 group-hover:opacity-20 transition`} />
+      <div className="relative z-10">
+        <div className="flex items-start justify-between mb-3">
+          <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${color} flex items-center justify-center shadow-md`}>
+            <Icon size={24} className="text-white" />
+          </div>
+          {badge && (
+            <span className="text-[10px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2 py-1 rounded-full">
+              {badge}
+            </span>
+          )}
+        </div>
+        <h3 className="font-bold text-brand-charcoal dark:text-white mb-1">{title}</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{desc}</p>
+        <div className="flex items-center gap-1 mt-3 text-brand-green text-xs font-bold">
+          খুলুন <ChevronRight size={14} className="group-hover:translate-x-1 transition" />
+        </div>
+      </div>
+    </button>
   );
 }

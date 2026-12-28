@@ -8,10 +8,10 @@ import {
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import {
-  ArrowLeft, Users, MapPin, Lock, Globe, Shield, Crown, Star,
-  UserPlus, UserMinus, Settings, Trash2, Edit, Plus, Send,
+  ArrowLeft, Users, MapPin, Lock, Globe, Shield, Crown,
+  UserPlus, UserMinus, Settings, Trash2, Plus, Send,
   Image as ImageIcon, Heart, MessageCircle, Share2, Clock,
-  Check, X, Loader2, MoreVertical, Eye, Flag, Ban, ThumbsUp
+  Check, X, Loader2, Camera
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { uploadToCloudinary } from '../lib/cloudinary';
@@ -24,15 +24,15 @@ export default function GroupDetail() {
   const [group, setGroup] = useState(null);
   const [loading, setLoading] = useState(true);
   const [posts, setPosts] = useState([]);
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'members' | 'about'
+  const [activeTab, setActiveTab] = useState('posts');
   const [postText, setPostText] = useState('');
   const [postImage, setPostImage] = useState(null);
   const [posting, setPosting] = useState(false);
-  const [showMembers, setShowMembers] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [members, setMembers] = useState([]);
   const [membersLoading, setMembersLoading] = useState(false);
   const [postingImage, setPostingImage] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false); // ✅ ব্যানার আপলোড স্টেট
 
   // ✅ গ্রুপ লোড
   useEffect(() => {
@@ -96,6 +96,24 @@ export default function GroupDetail() {
   useEffect(() => {
     if (activeTab === 'members' && group) loadMembers();
   }, [activeTab, group]);
+
+  // ✅ ব্যানার/কভার আপলোড (অ্যাডমিন)
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !isAdmin) return;
+    setUploadingCover(true);
+    try {
+      const res = await uploadToCloudinary(file, null, 'dda/group-covers');
+      await updateDoc(doc(db, 'groups', id), { cover: res.url });
+      setGroup(prev => ({ ...prev, cover: res.url }));
+      toast.success('ব্যানার আপডেট হয়েছে! 🎉');
+    } catch (err) {
+      console.error(err);
+      toast.error('ব্যানার আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
 
   // ✅ জয়েন
   const handleJoin = async () => {
@@ -164,7 +182,7 @@ export default function GroupDetail() {
     }
   };
 
-  // ✅ ছবি আপলোড
+  // ✅ পোস্টের ছবি আপলোড
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -204,7 +222,6 @@ export default function GroupDetail() {
     }
   };
 
-  // ✅ অ্যাডমিন কিনা
   const isAdmin = group?.adminIds?.includes(user?.uid);
   const isMember = group?.memberIds?.includes(user?.uid);
   const isPending = group?.pendingMemberIds?.includes(user?.uid);
@@ -223,7 +240,7 @@ export default function GroupDetail() {
     <div className="min-h-screen bg-[#f7f8f7] dark:bg-brand-navy pb-24 pt-20 font-sans">
       <div className="max-w-3xl mx-auto px-4">
 
-        {/* Back Button */}
+        {/* Back */}
         <button
           onClick={() => navigate('/groups')}
           className="flex items-center gap-2 text-sm text-gray-500 hover:text-brand-green mb-4 font-medium"
@@ -235,8 +252,18 @@ export default function GroupDetail() {
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden mb-4">
           <div className="relative h-40 bg-gradient-to-r from-brand-green to-emerald-600">
             {group.cover && (
-              <img src={group.cover} alt="" className="w-full h-full object-cover opacity-80" />
+              <img src={group.cover} alt="" className="w-full h-full object-cover opacity-90" />
             )}
+
+            {/* ✅ ব্যানার পরিবর্তন বাটন (শুধু অ্যাডমিন) */}
+            {isAdmin && (
+              <label className="absolute bottom-3 right-3 bg-black/70 hover:bg-black text-white text-xs font-bold px-3 py-2 rounded-lg cursor-pointer flex items-center gap-1.5 transition">
+                {uploadingCover ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                {uploadingCover ? 'আপলোড হচ্ছে...' : 'Change Cover'}
+                <input type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" disabled={uploadingCover} />
+              </label>
+            )}
+
             <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm text-white px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1">
               {group.privacy === 'public' ? <Globe size={12} /> : <Lock size={12} />}
               {group.privacy}
@@ -488,20 +515,10 @@ export default function GroupDetail() {
             <div>
               <h3 className="font-bold text-sm text-gray-800 dark:text-white mb-2">তথ্য</h3>
               <ul className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
-                <li className="flex items-center gap-2">
-                  <Globe size={14} /> প্রাইভেসি: {group.privacy}
-                </li>
-                {group.location && (
-                  <li className="flex items-center gap-2">
-                    <MapPin size={14} /> লোকেশন: {group.location}
-                  </li>
-                )}
-                <li className="flex items-center gap-2">
-                  <Users size={14} /> সদস্য: {group.membersCount || 1}
-                </li>
-                <li className="flex items-center gap-2">
-                  <Clock size={14} /> তৈরি: {group.createdAt?.toDate?.().toLocaleDateString() || 'N/A'}
-                </li>
+                <li className="flex items-center gap-2"><Globe size={14} /> প্রাইভেসি: {group.privacy}</li>
+                {group.location && <li className="flex items-center gap-2"><MapPin size={14} /> লোকেশন: {group.location}</li>}
+                <li className="flex items-center gap-2"><Users size={14} /> সদস্য: {group.membersCount || 1}</li>
+                <li className="flex items-center gap-2"><Clock size={14} /> তৈরি: {group.createdAt?.toDate?.().toLocaleDateString() || 'N/A'}</li>
               </ul>
             </div>
           </div>

@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Home, Compass, Video, MessageCircle, Map, MapPin, Building2, 
   Calendar, BookOpen, Trophy, Cloud, Menu, X, Bell, Sun, Moon,
-  LogOut, User, Settings, Heart, Hotel, Users
+  LogOut, User, Settings, Heart, Hotel, Users, History, Sparkles, Camera
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -11,12 +11,12 @@ import toast from 'react-hot-toast';
 
 export default function MainLayout() {
   const { user, profile, logout } = useAuth();
+  // ✅ ThemeContext অনুযায়ী Fallback রাখা হলো
   const { theme, toggleTheme, dark, toggle } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-  // ✅ ThemeContext যেভাবেই এক্সপোর্ট করুক, দুটোই কাজ করবে
   const isDark = theme ? theme === 'dark' : dark;
   const handleToggleTheme = toggleTheme || toggle;
 
@@ -30,7 +30,7 @@ export default function MainLayout() {
     }
   };
 
-  // ✅ ইউজার সাইডবার মেনু আইটেম (Saved যোগ করা হয়েছে)
+  // ✅ ইউজার সাইডবার মেনু আইটেম (নতুন ৪টি যোগ করা হয়েছে)
   const menuItems = [
     { name: 'Home', path: '/', icon: Home },
     { name: 'Explore', path: '/explore', icon: Compass },
@@ -39,6 +39,8 @@ export default function MainLayout() {
     { name: 'Groups', path: '/groups', icon: Users },
     { name: 'Friend Requests', path: '/friend-requests', icon: Users },
     { name: 'Tracking Map', path: '/tracking', icon: Map },
+    { name: 'Tracking History', path: '/tracking/history', icon: History }, // ✅ নতুন
+    { name: 'Travel Journal', path: '/journal', icon: BookOpen },           // ✅ নতুন
     { name: 'Places', path: '/places', icon: MapPin },
     { name: 'Hotels', path: '/hotels', icon: Building2 },
     { name: 'Destinations', path: '/destinations', icon: MapPin },
@@ -46,7 +48,9 @@ export default function MainLayout() {
     { name: 'Blog', path: '/blog', icon: BookOpen },
     { name: 'Leaderboard', path: '/leaderboard', icon: Trophy },
     { name: 'Weather', path: '/weather', icon: Cloud },
-    { name: 'Saved', path: '/saved', icon: Heart }, // ✅ Saved মেনু আইটেম
+    { name: 'Saved', path: '/saved', icon: Heart },
+    { name: 'Photo Challenge', path: '/challenge', icon: Camera },          // ✅ নতুন
+    { name: 'Special Features', path: '/special', icon: Sparkles },         // ✅ নতুন
   ];
 
   return (

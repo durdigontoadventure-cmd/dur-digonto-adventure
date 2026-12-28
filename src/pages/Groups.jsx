@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
-  collection, query, where, onSnapshot, getDocs, limit,
+  collection, query, onSnapshot, limit,
   doc, updateDoc, arrayUnion, serverTimestamp, addDoc
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import {
-  Users, Plus, Search, MapPin, Lock, Globe, Eye, UserPlus,
-  Loader2, ChevronRight, X, Check, Filter, Compass, Sparkles,
-  TrendingUp, Clock, Shield, Crown, Star
+  Users, Plus, Search, MapPin, Lock, Globe, Shield, Eye, UserPlus,
+  Loader2, X, Check, Compass, Image as ImageIcon
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { uploadToCloudinary } from '../lib/cloudinary';
 
 const CATEGORIES = [
   { id: 'all', label: 'সব', icon: '🌍' },
@@ -27,7 +27,7 @@ const CATEGORIES = [
 const PRIVACY_OPTIONS = [
   { id: 'public', label: 'Public', icon: Globe, desc: 'যে কেউ যোগ দিতে পারবে' },
   { id: 'private', label: 'Private', icon: Lock, desc: 'অ্যাপ্রুভাল লাগবে' },
-  { id: 'secret', label: 'Secret', icon: Shield, desc: 'শুধু ইনভাইটে' },
+  { id: 'secret', label: 'Secret', icon: Shield, desc: 'শুধু ইনভাইটে' }, // ✅ Shield এখন import করা আছে
 ];
 
 export default function Groups() {
@@ -43,6 +43,8 @@ export default function Groups() {
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+
   const [newGroup, setNewGroup] = useState({
     name: '',
     description: '',
@@ -50,6 +52,7 @@ export default function Groups() {
     privacy: 'public',
     location: '',
     rules: '',
+    cover: '', // ✅ ব্যানার URL
   });
 
   // ✅ গ্রুপ লোড
@@ -70,7 +73,6 @@ export default function Groups() {
         setMyGroups([]);
         setSuggestedGroups(allGroups);
       }
-
       setLoading(false);
     }, (err) => {
       console.error(err);
@@ -79,6 +81,23 @@ export default function Groups() {
 
     return () => unsub();
   }, [user]);
+
+  // ✅ ব্যানার আপলোড
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingCover(true);
+    try {
+      const res = await uploadToCloudinary(file, null, 'dda/group-covers');
+      setNewGroup(prev => ({ ...prev, cover: res.url }));
+      toast.success('ব্যানার ছবি আপলোড হয়েছে');
+    } catch (err) {
+      console.error(err);
+      toast.error('ছবি আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
 
   // ✅ গ্রুপ তৈরি
   const handleCreateGroup = async (e) => {
@@ -92,7 +111,7 @@ export default function Groups() {
         name: newGroup.name.trim(),
         description: newGroup.description.trim(),
         avatar: '',
-        cover: '',
+        cover: newGroup.cover || '',
         privacy: newGroup.privacy,
         category: newGroup.category,
         location: newGroup.location.trim(),
@@ -111,7 +130,7 @@ export default function Groups() {
 
       toast.success('গ্রুপ তৈরি হয়েছে! 🎉');
       setShowCreateModal(false);
-      setNewGroup({ name: '', description: '', category: 'travel', privacy: 'public', location: '', rules: '' });
+      setNewGroup({ name: '', description: '', category: 'travel', privacy: 'public', location: '', rules: '', cover: '' });
       navigate(`/groups/${groupRef.id}`);
     } catch (err) {
       console.error(err);
@@ -148,11 +167,7 @@ export default function Groups() {
   // ✅ ফিল্টার
   const getFilteredGroups = () => {
     let list = activeTab === 'my' ? myGroups : suggestedGroups;
-
-    if (activeCategory !== 'all') {
-      list = list.filter(g => g.category === activeCategory);
-    }
-
+    if (activeCategory !== 'all') list = list.filter(g => g.category === activeCategory);
     if (search.trim()) {
       const s = search.toLowerCase();
       list = list.filter(g =>
@@ -161,7 +176,6 @@ export default function Groups() {
         g.location?.toLowerCase().includes(s)
       );
     }
-
     return list;
   };
 
@@ -278,7 +292,7 @@ export default function Groups() {
                 {/* Cover */}
                 <div className="relative h-32 bg-gradient-to-r from-brand-green to-emerald-600">
                   {group.cover && (
-                    <img src={group.cover} alt="" className="w-full h-full object-cover opacity-80" />
+                    <img src={group.cover} alt="" className="w-full h-full object-cover opacity-90" />
                   )}
                   <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-sm text-white px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1">
                     {group.privacy === 'public' ? <Globe size={10} /> : <Lock size={10} />}
@@ -349,6 +363,26 @@ export default function Groups() {
             </div>
 
             <form onSubmit={handleCreateGroup} className="space-y-4">
+              {/* ✅ ব্যানার ছবি আপলোড */}
+              <div>
+                <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">ব্যানার / কভার ছবি</label>
+                <div className="mt-1 relative h-32 rounded-xl bg-gray-100 dark:bg-gray-800 overflow-hidden border border-gray-200 dark:border-gray-700">
+                  {newGroup.cover ? (
+                    <img src={newGroup.cover} alt="cover" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-gray-400">
+                      <ImageIcon size={28} />
+                      <span className="text-xs mt-1">কভার ছবি দিন (ঐচ্ছিক)</span>
+                    </div>
+                  )}
+                  <label className="absolute bottom-2 right-2 bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1 hover:bg-black transition">
+                    {uploadingCover ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                    {newGroup.cover ? 'বদলান' : 'আপলোড'}
+                    <input type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" disabled={uploadingCover} />
+                  </label>
+                </div>
+              </div>
+
               <div>
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">গ্রুপের নাম *</label>
                 <input
